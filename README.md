@@ -1,0 +1,100 @@
+# TAR UMT Facility Booking System
+
+BMIT3173 group assignment: a Laravel 13 web application for booking TAR UMT facilities. It has four modules, and each module uses the others only through their web services.
+
+| Module | Owner | Design pattern |
+|---|---|---|
+| Facility Management | Alvin Tey | Facade |
+| Booking Management | Goh Jia Zhe | State |
+| Attendance Management | Chan Soon Kit | Observer |
+| Booking Reports | Wilson Tey | Builder |
+
+## What you need
+
+- PHP 8.3 or newer with the `pdo_mysql`, `pdo_sqlite`, `mbstring`, `openssl`, `fileinfo` and `curl` extensions. XAMPP with PHP 8.3 works.
+- [Composer](https://getcomposer.org/)
+- MySQL 8, or the MariaDB that comes with XAMPP
+- Git
+
+Node.js is not needed: the CSS and JavaScript are plain files in `public/`.
+
+## Set up after cloning
+
+Run these commands in PowerShell inside the project folder.
+
+1. Install the PHP packages:
+
+   ```powershell
+   composer install
+   ```
+
+2. Create your own `.env` file and app key:
+
+   ```powershell
+   Copy-Item .env.example .env
+   php artisan key:generate
+   ```
+
+3. In `.env`, give each of the five tokens a random value: `BOOKING_SERVICE_TOKEN`, `BOOKING_ATTENDANCE_TOKEN`, `ATTENDANCE_REPORTS_TOKEN`, `BOOKING_REPORTS_TOKEN` and `FACILITY_SERVICE_TOKEN`. Run this once for each token and paste the result:
+
+   ```powershell
+   php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+   ```
+
+   A module's API refuses every call (HTTP 401) while its token is empty.
+
+4. In `.env`, set `DB_USERNAME` and `DB_PASSWORD` to your MySQL account. XAMPP's default is `root` with no password.
+
+5. Create the database tables and the starting data (facility categories and booking rules). Either let Laravel do it:
+
+   ```powershell
+   php artisan migrate --seed
+   ```
+
+   If the `tarumt_facility_booking` database does not exist yet, Laravel asks whether to create it: answer yes.
+   Or run the three scripts in `database/sql/` in order (`01`, `02`, `03`) in phpMyAdmin or MySQL Workbench.
+
+6. Create accounts to sign in with. Each command asks you to type a password of at least 12 characters twice:
+
+   ```powershell
+   php artisan facility:staff "Staff Name" staff@example.com
+   php artisan facility:student "Student Name" student@example.com
+   ```
+
+## Run the system
+
+Start MySQL (from the XAMPP Control Panel, or the MySQL service), then double-click `start-system.bat`. It opens three windows and then the website:
+
+| Window | Address | What it does |
+|---|---|---|
+| Website | http://127.0.0.1:8000 | The site users open in the browser. Sign in at `/login`. |
+| Module API server | http://127.0.0.1:8001 | The modules call each other's web services here. |
+| Scheduler | - | Every minute: marks missed bookings as No-show and completes bookings that were checked out. |
+
+Keep the three windows open while you use the system, and close them to stop it. Every call between modules is recorded in `storage/logs/webservice.log`.
+
+## Web services
+
+Every service needs a bearer token, and every request and response carries `requestId`, `timestamp` and `status`.
+
+| Service | Provided by | Called by | Token in `.env` |
+|---|---|---|---|
+| `GET /api/v1/facilities/availability` | Facility | Booking | `FACILITY_SERVICE_TOKEN` |
+| `GET /api/v1/bookings/confirmed-slots` | Booking | Facility | `BOOKING_SERVICE_TOKEN` |
+| `POST /api/v1/bookings/closure-cancellations` | Booking | Facility | `BOOKING_SERVICE_TOKEN` |
+| `POST /api/v1/bookings/no-show` | Booking | Attendance | `BOOKING_ATTENDANCE_TOKEN` |
+| `POST /api/v1/bookings/completed` | Booking | Attendance | `BOOKING_ATTENDANCE_TOKEN` |
+| `GET /api/v1/attendance/records` | Attendance | Reports | `ATTENDANCE_REPORTS_TOKEN` |
+| `GET /api/v1/reports/{report}` | Reports | Other systems | `BOOKING_REPORTS_TOKEN` |
+
+## Tests
+
+```powershell
+php artisan test
+```
+
+The tests use an in-memory SQLite database, so they never change your MySQL data.
+
+## Keep secrets out of Git
+
+Never commit `.env`: it holds your app key, database password and tokens. `.gitignore` already leaves it out.

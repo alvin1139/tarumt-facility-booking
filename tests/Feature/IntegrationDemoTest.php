@@ -1,0 +1,108 @@
+<?php
+
+/**
+ * Author: Alvin Tey, Goh Jia Zhe, Chan Soon Kit, Wilson Tey
+ * Module: Shared (all modules)
+ */
+
+namespace Tests\Feature;
+
+use App\Models\BookingReport;
+use App\Models\Facility;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+use Tests\TestCase;
+
+class IntegrationDemoTest extends TestCase
+{
+    use RefreshDatabase {
+        refreshDatabase as private refreshIsolatedDatabase;
+    }
+
+    public function refreshDatabase(): void
+    {
+        if (! app()->environment('testing') || config('database.default') !== 'sqlite'
+            || config('database.connections.sqlite.database') !== ':memory:') {
+            throw new RuntimeException('Integration demo tests require an in-memory SQLite database.');
+        }
+
+        $this->refreshIsolatedDatabase();
+    }
+
+    public function test_demo_checks_each_api_without_showing_credentials_or_record_data(): void
+    {
+        $facility = Facility::factory()->create();
+        $report = BookingReport::factory()->create();
+        $timestamp = '2026-12-06T08:00:00+00:00';
+        config([
+            'services.facility.token' => 'private-facility-token',
+            'services.booking.token' => 'private-booking-token',
+            'services.attendance.reports_token' => 'private-attendance-token',
+            'services.reports.token' => 'private-reports-token',
+        ]);
+
+        $paths = [
+            '/api/v1/facilities/availability' => ['Bearer private-facility-token'],
+            '/api/v1/bookings/confirmed-slots' => ['Bearer private-booking-token'],
+            '/api/v1/attendance/records' => ['Bearer private-attendance-token'],
+            '/api/v1/reports/'.$report->id => ['Bearer private-reports-token'],
+        ];
+        Http::preventStrayRequests();
+        Http::fake(collect($paths)->mapWithKeys(fn (array $auth, string $path) => [
+            'http://127.0.0.1:8000'.$path.'?*' => function (Request $request) use ($auth, $timestamp) {
+                $this->assertSame('GET', $request->method());
+                $this->assertSame($auth, $request->header('Authorization'));
+                parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+                return Http::response([
+                    'status' => 'S',
+                    'requestId' => $query['requestId'],
+                    'timestamp' => $timestamp,
+                    'data' => ['name' => 'private-record-data'],
+                ]);
+            },
+        ])->all());
+
+        $this->assertSame(0, Artisan::call('integration:demo'));
+        $output = Artisan::output();
+        foreach (array_keys($paths) as $path) {
+            $this->assertStringContainsString('GET '.$path, $output);
+        }
+        $this->assertStringContainsString($timestamp, $output);
+        $this->assertStringNotContainsString('private-facility-token', $output);
+        $this->assertStringNotContainsString('private-booking-token', $output);
+        $this->assertStringNotContainsString('private-attendance-token', $output);
+        $this->assertStringNotContainsString('private-reports-token', $output);
+        $this->assertStringNotContainsString('private-record-data', $output);
+
+        Http::assertSentCount(4);
+        $request = Http::recorded()[0][0];
+        parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+        $this->assertSame((string) $facility->id, $query['facilityId']);
+        $this->assertArrayHasKey('startsAt', $query);
+        $this->assertArrayHasKey('endsAt', $query);
+    }
+
+    public function test_demo_reports_an_invalid_response_and_skips_endpoints_without_sample_data(): void
+    {
+        config(['services.attendance.reports_token' => 'private-attendance-token']);
+        Http::preventStrayRequests();
+        Http::fake(['http://127.0.0.1:8000/api/v1/attendance/records?*' => Http::response([
+            'status' => 'S',
+            'requestId' => 'different-request-id',
+            'timestamp' => '2026-12-06T08:00:00+00:00',
+        ])]);
+
+        $this->artisan('integration:demo')
+            ->expectsOutputToContain('Add a facility first.')
+            ->expectsOutputToContain('HTTP 200 (invalid response envelope)')
+            ->expectsOutputToContain('Save a booking report first.')
+            ->doesntExpectOutputToContain('different-request-id')
+            ->assertFailed();
+
+        Http::assertSentCount(1);
+    }
+}
