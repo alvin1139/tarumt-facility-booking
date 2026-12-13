@@ -445,6 +445,39 @@ class AttendanceManagementTest extends TestCase
             && Str::isUuid($request['requestId']));
     }
 
+    public function test_a_member_still_checked_in_is_checked_out_when_the_booking_ends(): void
+    {
+        $this->at('10:05');
+        $booking = $this->booking();
+        $staff = User::factory()->create(['is_facility_staff' => true]);
+        $this->actingAs($staff)->post(route('attendance.check-in'), $this->checkInDetails($booking))->assertRedirect();
+        $record = $booking->attendanceRecord()->sole();
+
+        $this->at('10:59:59');
+        $this->artisan('attendance:check-out-ended')->expectsOutput('Bookings checked out automatically: 0.')->assertSuccessful();
+        $this->assertSame(AttendanceStatus::CheckedIn, $record->fresh()->status);
+
+        $this->at('11:00:30');
+        $this->artisan('attendance:check-out-ended')->expectsOutput('Bookings checked out automatically: 1.')->assertSuccessful();
+        $record->refresh();
+        $this->assertSame(AttendanceStatus::CheckedOut, $record->status);
+        $this->assertSame('2030-01-07T11:00:00+08:00', $record->checked_out_at->toIso8601String());
+        $this->assertNull($record->checked_out_by_id);
+        $this->assertSame(55, $record->usageMinutes());
+        $this->assertSame(BookingStatus::Completed, $booking->fresh()->status);
+
+        $change = $record->changes()->latest('id')->first();
+        $this->assertSame('checked_out', $change->action);
+        $this->assertNull($change->staff_id);
+        $this->assertSame('Checked out automatically when the booking ended.', $change->reason);
+        $this->get(route('attendance.show', $record))->assertOk()
+            ->assertSee('Recorded automatically when the booking ended')
+            ->assertSeeInOrder(['Check-out recorded', 'System', 'Checked out automatically when the booking ended.']);
+
+        $this->artisan('attendance:check-out-ended')->expectsOutput('Bookings checked out automatically: 0.')->assertSuccessful();
+        $this->assertSame(2, $record->changes()->count());
+    }
+
     private function at(string $time): void
     {
         $this->travelTo(CarbonImmutable::parse('2030-01-07 '.$time, 'Asia/Kuala_Lumpur'));

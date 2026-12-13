@@ -28,7 +28,7 @@ class AttendanceRecord extends Model
 
     protected $attributes = ['status' => AttendanceStatus::CheckedIn->value];
 
-    /** @var array{staff: User, action: string, reason: ?string, before: ?array<string, int|string|null>}|null */
+    /** @var array{staff: ?User, action: string, reason: ?string, before: ?array<string, int|string|null>}|null */
     private ?array $pendingAudit = null;
 
     /** @return array<string, string> */
@@ -90,7 +90,8 @@ class AttendanceRecord extends Model
         ];
     }
 
-    public function prepareAudit(User $staff, string $action, ?string $reason = null): void
+    /** @param  User|null  $staff  The staff member who made the change, or null when the system made it. */
+    public function prepareAudit(?User $staff, string $action, ?string $reason = null): void
     {
         $this->pendingAudit = [
             'staff' => $staff,
@@ -100,7 +101,7 @@ class AttendanceRecord extends Model
         ];
     }
 
-    /** @return array{staff: User, action: string, reason: ?string, before: ?array<string, int|string|null>}|null */
+    /** @return array{staff: ?User, action: string, reason: ?string, before: ?array<string, int|string|null>}|null */
     public function takeAudit(string ...$actions): ?array
     {
         if ($this->pendingAudit === null || ! in_array($this->pendingAudit['action'], $actions, true)) {

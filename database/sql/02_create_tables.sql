@@ -27,7 +27,7 @@ DROP TABLE IF EXISTS `attendance_changes`;
 CREATE TABLE `attendance_changes` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `attendance_record_id` bigint unsigned NOT NULL,
-  `staff_id` bigint unsigned NOT NULL,
+  `staff_id` bigint unsigned DEFAULT NULL,
   `action` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL,
   `reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `before` json DEFAULT NULL,
@@ -340,6 +340,7 @@ INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (12,'2026_11_25_145
 INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (13,'2026_11_25_181618_create_booking_reports_table',1);
 INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (14,'2026_12_06_154608_allow_archived_attendance_for_a_booking',1);
 INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (15,'2026_12_12_100000_add_completion_and_cancellation_reason_to_bookings_table',1);
+INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (16,'2026_12_14_013945_allow_system_attendance_changes',1);
 /*!40000 ALTER TABLE `migrations` ENABLE KEYS */;
 UNLOCK TABLES;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;

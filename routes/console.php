@@ -14,4 +14,5 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('attendance:process-missed')->everyMinute()->withoutOverlapping(5);
+Schedule::command('attendance:check-out-ended')->everyMinute()->withoutOverlapping(5);
 Schedule::command('attendance:sync-checked-out')->everyMinute()->withoutOverlapping(5);

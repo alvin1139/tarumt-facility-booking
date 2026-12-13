@@ -88,6 +88,33 @@ final class AttendanceService
         }, 3);
     }
 
+    /**
+     * Checks out a member who was still checked in when the booking ended. The check-out time is the end of
+     * the booking, no staff member is recorded, and the change history shows that the system checked it out.
+     *
+     * @return bool True when this call checked the member out.
+     */
+    public function checkOutEndedBooking(AttendanceRecord $record): bool
+    {
+        return DB::transaction(function () use ($record): bool {
+            $locked = $this->lockRecord($record);
+            $booking = $locked->booking;
+            if ($locked->status !== AttendanceStatus::CheckedIn || $locked->checked_in_at === null
+                || $locked->checked_out_at !== null || $booking->status !== BookingStatus::Confirmed
+                || $booking->ends_at->gt($this->now())) {
+                return false;
+            }
+
+            $locked->prepareAudit(null, 'checked_out', 'Checked out automatically when the booking ended.');
+            $locked->checkedOutBy()->dissociate();
+            $locked->checked_out_at = $booking->ends_at->max($locked->checked_in_at);
+            $locked->status = AttendanceStatus::CheckedOut;
+            $locked->save();
+
+            return true;
+        }, 3);
+    }
+
     public function correct(AttendanceRecord $record, CarbonImmutable $checkIn, ?CarbonImmutable $checkOut, string $reason, User $staff): void
     {
         Gate::forUser($staff)->authorize('manage-attendance');

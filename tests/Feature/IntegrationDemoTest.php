@@ -52,7 +52,7 @@ class IntegrationDemoTest extends TestCase
         ];
         Http::preventStrayRequests();
         Http::fake(collect($paths)->mapWithKeys(fn (array $auth, string $path) => [
-            'http://127.0.0.1:8000'.$path.'?*' => function (Request $request) use ($auth, $timestamp) {
+            'http://127.0.0.1:8001'.$path.'?*' => function (Request $request) use ($auth, $timestamp) {
                 $this->assertSame('GET', $request->method());
                 $this->assertSame($auth, $request->header('Authorization'));
                 parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
@@ -68,6 +68,7 @@ class IntegrationDemoTest extends TestCase
 
         $this->assertSame(0, Artisan::call('integration:demo'));
         $output = Artisan::output();
+        $this->assertStringContainsString('Read-only API demo for http://127.0.0.1:8001', $output);
         foreach (array_keys($paths) as $path) {
             $this->assertStringContainsString('GET '.$path, $output);
         }
@@ -90,7 +91,7 @@ class IntegrationDemoTest extends TestCase
     {
         config(['services.attendance.reports_token' => 'private-attendance-token']);
         Http::preventStrayRequests();
-        Http::fake(['http://127.0.0.1:8000/api/v1/attendance/records?*' => Http::response([
+        Http::fake(['http://127.0.0.1:8001/api/v1/attendance/records?*' => Http::response([
             'status' => 'S',
             'requestId' => 'different-request-id',
             'timestamp' => '2026-12-06T08:00:00+00:00',
@@ -104,5 +105,16 @@ class IntegrationDemoTest extends TestCase
             ->assertFailed();
 
         Http::assertSentCount(1);
+    }
+
+    public function test_demo_says_how_to_start_the_api_server_when_it_is_not_running(): void
+    {
+        config(['services.attendance.reports_token' => 'private-attendance-token']);
+        Http::preventStrayRequests();
+        Http::fake(['http://127.0.0.1:8001/*' => Http::failedConnection()]);
+
+        $this->artisan('integration:demo')
+            ->expectsOutputToContain('Start the system with start-system.bat (module API server on port 8001) and retry.')
+            ->assertFailed();
     }
 }

@@ -39,8 +39,12 @@ class AppServiceProvider extends ServiceProvider
         // Each rate limit has a name, so each keeps its own counter. A plain "throttle:8,1" shares one counter
         // per IP address (or per signed-in user) across every limited route, so calls between the modules used up
         // sign-in attempts, and check-ins used up the limit for processing missed bookings.
+        // The web-services limit also counts each web service on its own: every module calls from the same
+        // address, so one shared counter would let a busy service (such as the scheduler's no-show calls)
+        // block calls to all the others.
         RateLimiter::for('login', static fn (Request $request): Limit => Limit::perMinute(8)->by((string) $request->ip()));
-        RateLimiter::for('web-services', static fn (Request $request): Limit => Limit::perMinute(60)->by((string) $request->ip()));
+        RateLimiter::for('web-services', static fn (Request $request): Limit => Limit::perMinute(60)
+            ->by(($request->route()?->getName() ?? $request->path()).'|'.$request->ip()));
         RateLimiter::for('booking-timeline', static fn (Request $request): Limit => Limit::perMinute(60)->by(self::requester($request)));
         RateLimiter::for('check-in', static fn (Request $request): Limit => Limit::perMinute(30)->by(self::requester($request)));
         RateLimiter::for('process-missed', static fn (Request $request): Limit => Limit::perMinute(5)->by(self::requester($request)));

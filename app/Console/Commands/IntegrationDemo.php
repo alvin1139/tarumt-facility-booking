@@ -21,10 +21,11 @@ use Illuminate\Support\Str;
 use ValueError;
 
 #[Signature('integration:demo')]
-#[Description('Check the four module APIs on the running local site')]
+#[Description('Check the four module APIs on the running module API server (port 8001)')]
 class IntegrationDemo extends Command
 {
-    private const LOCAL_ORIGIN = 'http://127.0.0.1:8000';
+    /** The module API server that start-system.bat starts; the modules call each other's web services here. */
+    private const API_SERVER_ORIGIN = 'http://127.0.0.1:8001';
 
     public function handle(): int
     {
@@ -67,7 +68,7 @@ class IntegrationDemo extends Command
                 }),
         ];
 
-        $this->line('Read-only API demo for '.self::LOCAL_ORIGIN);
+        $this->line('Read-only API demo for '.self::API_SERVER_ORIGIN);
         $this->table(['Endpoint', 'requestId', 'status', 'timestamp (UTC)', 'Result'], $rows);
 
         return in_array(false, array_map(fn (array $row): bool => $row[4] === 'HTTP 200', $rows), true)
@@ -94,9 +95,9 @@ class IntegrationDemo extends Command
         }
 
         try {
-            $response = $client->get(self::LOCAL_ORIGIN.$path, ['requestId' => $requestId] + $query);
+            $response = $client->get(self::API_SERVER_ORIGIN.$path, ['requestId' => $requestId] + $query);
         } catch (ConnectionException) {
-            return [$endpoint, $requestId, '-', '-', 'Start the local site on port 8000 and retry.'];
+            return [$endpoint, $requestId, '-', '-', 'Start the system with start-system.bat (module API server on port 8001) and retry.'];
         }
 
         $status = $response->json('status');

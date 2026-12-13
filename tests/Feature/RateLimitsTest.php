@@ -29,6 +29,18 @@ class RateLimitsTest extends TestCase
         $this->post(route('facility.login.store'), $attempt)->assertTooManyRequests();
     }
 
+    public function test_each_web_service_keeps_its_own_limit(): void
+    {
+        for ($call = 1; $call <= 60; $call++) {
+            $this->getJson('/api/v1/bookings/confirmed-slots')->assertUnauthorized();
+        }
+        $this->getJson('/api/v1/bookings/confirmed-slots')->assertTooManyRequests();
+
+        $this->getJson('/api/v1/facilities/availability')->assertUnauthorized();
+        $this->postJson('/api/v1/bookings/no-show')->assertUnauthorized();
+        $this->getJson('/api/v1/attendance/records')->assertUnauthorized();
+    }
+
     public function test_check_ins_do_not_use_up_the_limit_for_processing_missed_bookings(): void
     {
         $this->actingAs(User::factory()->create(['is_facility_staff' => true]));

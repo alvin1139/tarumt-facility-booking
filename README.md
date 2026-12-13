@@ -1,6 +1,6 @@
 # TAR UMT Facility Booking System
 
-BMIT3173 group assignment: a Laravel 13 web application for booking TAR UMT facilities. It has four modules, and each module uses the others only through their web services.
+BMIT3173 group assignment: a Laravel 13 web application for booking TAR UMT facilities. It has four modules that share one database. They exchange data through the web services listed under [Web services](#web-services) (for example, a new booking asks the Facility module whether the facility is open), and they also read shared records, such as bookings, directly from the database.
 
 | Module | Owner | Design pattern |
 |---|---|---|
@@ -63,13 +63,13 @@ Run these commands in PowerShell inside the project folder.
 
 ## Run the system
 
-Start MySQL (from the XAMPP Control Panel, or the MySQL service), then double-click `start-system.bat`. It opens three windows and then the website:
+Start MySQL (from the XAMPP Control Panel, or the MySQL service), then double-click `start-system.bat`. It first checks the setup steps above (PHP packages, `.env`, app key, tokens and database) and says what to fix. If the database is missing newer table changes, it offers to run `php artisan migrate` for you. Then it opens three windows and the website:
 
 | Window | Address | What it does |
 |---|---|---|
 | Website | http://127.0.0.1:8000 | The site users open in the browser. Sign in at `/login`. |
 | Module API server | http://127.0.0.1:8001 | The modules call each other's web services here. |
-| Scheduler | - | Every minute: marks missed bookings as No-show and completes bookings that were checked out. |
+| Scheduler | - | Every minute: marks missed bookings as No-show, checks out members who are still checked in when their booking ends, and completes bookings that were checked out. |
 
 Keep the three windows open while you use the system, and close them to stop it. Every call between modules is recorded in `storage/logs/webservice.log`.
 
@@ -86,6 +86,8 @@ Every service needs a bearer token, and every request and response carries `requ
 | `POST /api/v1/bookings/completed` | Booking | Attendance | `BOOKING_ATTENDANCE_TOKEN` |
 | `GET /api/v1/attendance/records` | Attendance | Reports | `ATTENDANCE_REPORTS_TOKEN` |
 | `GET /api/v1/reports/{report}` | Reports | Other systems | `BOOKING_REPORTS_TOKEN` |
+
+While the system is running, `php artisan integration:demo` calls the four read-only services on the module API server (port 8001) and shows each response's `requestId`, `status` and `timestamp`.
 
 ## Tests
 

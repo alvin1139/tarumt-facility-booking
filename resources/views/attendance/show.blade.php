@@ -86,6 +86,8 @@
                             <dd>{{ $checkedOutAt?->format('D, j M Y, H:i:s') ?? 'Not recorded' }}</dd>
                             @if ($canManage && $record->checkedOutBy)
                                 <dd class="attendance-fact-note">Recorded by {{ $record->checkedOutBy->name }}</dd>
+                            @elseif ($canManage && $checkedOutAt)
+                                <dd class="attendance-fact-note">Recorded automatically when the booking ended</dd>
                             @endif
                         </div>
                         <div>
@@ -120,7 +122,7 @@
                                 <li>
                                     <p class="attendance-history-action">{{ $action }}</p>
                                     <p class="attendance-history-meta">
-                                        {{ $change->staff?->name ?? 'Staff' }}
+                                        {{ $change->staff?->name ?? 'System' }}
                                         &middot;
                                         <time datetime="{{ $changedAt->toIso8601String() }}">{{ $changedAt->format('j M Y, H:i') }}</time>
                                     </p>
