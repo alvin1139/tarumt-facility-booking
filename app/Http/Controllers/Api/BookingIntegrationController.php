@@ -16,15 +16,15 @@ use App\Services\Attendance\AttendanceService;
 use App\Services\Bookings\BookingService;
 use App\Services\Bookings\ConfirmedBookingSlots;
 use Carbon\CarbonImmutable;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /** Web services the Booking module provides to the Facility and Attendance modules. */
 class BookingIntegrationController extends Controller
 {
-    public function confirmedSlots(Request $request, ConfirmedBookingSlots $slots): JsonResponse
+    public function confirmedSlots(Request $request, ConfirmedBookingSlots $slots): Response
     {
         $validator = Validator::make($request->query(), ApiEnvelope::REQUEST_RULES + [
             'facilityId' => ['required', 'integer', 'min:1'],
@@ -49,7 +49,7 @@ class BookingIntegrationController extends Controller
         return ApiEnvelope::success($request, ['facilityId' => $facility->id, 'bookings' => $bookings]);
     }
 
-    public function noShow(Request $request, AttendanceService $attendance): JsonResponse
+    public function noShow(Request $request, AttendanceService $attendance): Response
     {
         $validator = Validator::make($request->all(), ApiEnvelope::REQUEST_RULES + [
             'bookingId' => ['required', 'integer', 'min:1'],
@@ -83,7 +83,7 @@ class BookingIntegrationController extends Controller
     }
 
     /** Facility calls this before an emergency closure, to cancel the confirmed bookings that overlap it. */
-    public function cancelForClosure(Request $request, BookingService $bookings): JsonResponse
+    public function cancelForClosure(Request $request, BookingService $bookings): Response
     {
         $validator = Validator::make($request->all(), ApiEnvelope::REQUEST_RULES + [
             'facilityId' => ['required', 'integer', 'min:1'],
@@ -122,7 +122,7 @@ class BookingIntegrationController extends Controller
     }
 
     /** Attendance calls this after a check-out, so the booking is completed and its remaining time is released. */
-    public function complete(Request $request, BookingService $bookings): JsonResponse
+    public function complete(Request $request, BookingService $bookings): Response
     {
         $validator = Validator::make($request->all(), ApiEnvelope::REQUEST_RULES + [
             'bookingId' => ['required', 'integer', 'min:1'],

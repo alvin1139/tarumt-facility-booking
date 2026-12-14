@@ -1,6 +1,6 @@
 # TAR UMT Facility Booking System
 
-BMIT3173 group assignment: a Laravel 13 web application for booking TAR UMT facilities. It has four modules that share one database. They exchange data through the web services listed under [Web services](#web-services) (for example, a new booking asks the Facility module whether the facility is open), and they also read shared records, such as bookings, directly from the database.
+BMIT3173 group assignment: a Laravel 13 web application for booking TAR UMT facilities. It has four modules that share one database. They exchange data as XML through the web services listed under [Web services](#web-services) (for example, a new booking asks the Facility module whether the facility is open), and they also read shared records, such as bookings, directly from the database.
 
 | Module | Owner | Design pattern |
 |---|---|---|
@@ -71,11 +71,11 @@ Start MySQL (from the XAMPP Control Panel, or the MySQL service), then double-cl
 | Module API server | http://127.0.0.1:8001 | The modules call each other's web services here. |
 | Scheduler | - | Every minute: marks missed bookings as No-show, checks out members who are still checked in when their booking ends, and completes bookings that were checked out. |
 
-Keep the three windows open while you use the system, and close them to stop it. Every call between modules is recorded in `storage/logs/webservice.log`.
+Keep the three windows open while you use the system, and close them to stop it. Every call between modules is recorded in `storage/logs/webservice.log`, with the XML it sent and received.
 
 ## Web services
 
-Every service needs a bearer token, and every request and response carries `requestId`, `timestamp` and `status`.
+The modules exchange XML. A `GET` sends its fields in the query string, and a `POST` sends an XML `<request>` document (`Content-Type: application/xml`). Every answer is an XML `<response>` document. Every service needs a bearer token, and every request and response carries `requestId`, `timestamp` and `status`.
 
 | Service | Provided by | Called by | Token in `.env` |
 |---|---|---|---|
@@ -87,7 +87,29 @@ Every service needs a bearer token, and every request and response carries `requ
 | `GET /api/v1/attendance/records` | Attendance | Reports | `ATTENDANCE_REPORTS_TOKEN` |
 | `GET /api/v1/reports/{report}` | Reports | Other systems | `BOOKING_REPORTS_TOKEN` |
 
-While the system is running, `php artisan integration:demo` calls the four read-only services on the module API server (port 8001) and shows each response's `requestId`, `status` and `timestamp`.
+An answer looks like this. A field that is not text names its type (`integer`, `float`, `boolean` or `list`), and an empty field is written as `nil="true"`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<response>
+  <status>S</status>
+  <timestamp>2030-01-07T02:00:00+00:00</timestamp>
+  <requestId>facility-check-1</requestId>
+  <data>
+    <facilityId type="integer">3</facilityId>
+    <bookings type="list">
+      <booking>
+        <startsAt>2030-01-07T10:00:00+08:00</startsAt>
+        <endsAt>2030-01-07T11:00:00+08:00</endsAt>
+      </booking>
+    </bookings>
+  </data>
+</response>
+```
+
+`app/Http/Responses/XmlMessage.php` writes these documents with XMLWriter and reads them with SimpleXML. A request body with a `<!DOCTYPE>` declaration, more than 64 KB or broken XML is refused.
+
+While the system is running, `php artisan integration:demo` calls the four read-only services on the module API server (port 8001) and shows each response's `requestId`, `status` and `timestamp`. Add `--xml` to also print the XML document each service answered with.
 
 ## Tests
 

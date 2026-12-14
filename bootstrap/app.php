@@ -5,12 +5,13 @@
  * Module: Shared (all modules)
  */
 
+use App\Http\Middleware\ReadXmlRequestBody;
 use App\Http\Middleware\VerifyServiceToken;
 use App\Http\Responses\ApiEnvelope;
+use App\Http\Responses\XmlMessage;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -22,7 +23,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->alias(['service.token' => VerifyServiceToken::class]);
+        $middleware->alias([
+            'service.token' => VerifyServiceToken::class,
+            'xml.request' => ReadXmlRequestBody::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
@@ -30,13 +34,13 @@ return Application::configure(basePath: dirname(__DIR__))
         );
 
         // Errors raised before a module controller runs (rate limit, unknown address, server error)
-        // still answer in the shared web service format.
+        // still answer with the shared XML envelope.
         $exceptions->respond(function (Response $response, Throwable $exception, Request $request): Response {
             if (! $request->is('api/*') || $response->getStatusCode() < 400) {
                 return $response;
             }
 
-            if ($response instanceof JsonResponse && isset($response->getData(true)['timestamp'])) {
+            if (str_starts_with((string) $response->headers->get('Content-Type'), XmlMessage::CONTENT_TYPE)) {
                 return $response;
             }
 

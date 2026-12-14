@@ -8,6 +8,7 @@
 namespace App\Services\Reports;
 
 use App\Enums\AttendanceStatus;
+use App\Http\Responses\XmlMessage;
 use App\Models\Booking;
 use App\Services\Facilities\FacilityAvailabilityFacade;
 use Carbon\CarbonImmutable;
@@ -51,7 +52,7 @@ final class ReportAttendanceClient
             throw $this->unavailable();
         }
 
-        $client = Http::acceptJson()->withToken($token)->connectTimeout(2)->timeout(4)->withoutRedirecting();
+        $client = Http::accept(XmlMessage::CONTENT_TYPE)->withToken($token)->connectTimeout(2)->timeout(4)->withoutRedirecting();
         $bookingsById = $bookings->keyBy('id');
         $attendance = [];
         $seenBookingIds = [];
@@ -177,7 +178,7 @@ final class ReportAttendanceClient
             throw $this->unavailable();
         }
 
-        $result = $response->json();
+        $result = XmlMessage::readResponse($response->body());
         if (! $response->successful() || ! is_array($result) || Validator::make($result, [
             'status' => ['required', 'in:S'],
             'timestamp' => ['required', 'date_format:'.self::TIME_FORMAT],

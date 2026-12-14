@@ -7,6 +7,7 @@
 
 namespace App\Services\Attendance;
 
+use App\Http\Responses\XmlMessage;
 use App\Models\Booking;
 use App\Services\Bookings\BookingService;
 use Illuminate\Http\Client\ConnectionException;
@@ -18,6 +19,7 @@ use RuntimeException;
 /**
  * Consumes the Booking module web services that report attendance outcomes:
  * a missed booking (no-show) and a checked-out booking (completed).
+ * Each call posts an XML <request> document and reads the XML <response> document.
  */
 final class BookingStatusClient
 {
@@ -69,15 +71,16 @@ final class BookingStatusClient
         }
 
         $requestId = (string) Str::uuid();
+        $body = XmlMessage::request(['bookingId' => $booking->id, 'requestId' => $requestId]);
         try {
-            $response = Http::asJson()->acceptJson()->withToken($token)
+            $response = Http::withBody($body, XmlMessage::CONTENT_TYPE)->accept(XmlMessage::CONTENT_TYPE)->withToken($token)
                 ->connectTimeout(2)->timeout(4)->withoutRedirecting()
-                ->post($url, ['bookingId' => $booking->id, 'requestId' => $requestId]);
+                ->post($url);
         } catch (ConnectionException) {
             throw new RuntimeException("The Booking {$service} service could not be reached.");
         }
 
-        $result = $response->json();
+        $result = XmlMessage::readResponse($response->body());
         if (! $response->successful() || ! is_array($result) || Validator::make($result, [
             'status' => ['required', 'in:S'],
             'timestamp' => ['required', 'date_format:'.self::TIME_FORMAT],

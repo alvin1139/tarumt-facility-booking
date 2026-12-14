@@ -213,21 +213,22 @@ class BookingManagementTest extends TestCase
 
         config(['services.booking.token' => 'test-booking-slots-token']);
         $url = route('api.bookings.confirmed-slots', ['facilityId' => $facility->id, 'requestId' => 'demo-1']);
-        $this->getJson($url)->assertUnauthorized()->assertJsonPath('status', 'F')->assertJsonMissingPath('data');
-        $this->withToken('incorrect-token')->getJson($url)->assertUnauthorized()->assertJsonMissingPath('data');
+        $this->getXml($url)->assertUnauthorized()->assertXmlPath('status', 'F')->assertXmlMissing('data');
+        $this->withToken('incorrect-token')->getXml($url)->assertUnauthorized()->assertXmlMissing('data');
 
         $this->withToken('test-booking-slots-token');
-        $this->getJson(route('api.bookings.confirmed-slots', ['facilityId' => $facility->id]))
-            ->assertUnprocessable()->assertJsonPath('status', 'F')->assertJsonStructure(['timestamp', 'errors']);
-        $this->getJson($url)
+        $this->getXml(route('api.bookings.confirmed-slots', ['facilityId' => $facility->id]))
+            ->assertUnprocessable()->assertXmlPath('status', 'F')->assertXmlHas('timestamp', 'errors');
+        $this->getXml($url)
             ->assertOk()
-            ->assertJsonPath('status', 'S')
-            ->assertJsonPath('requestId', 'demo-1')
-            ->assertJsonPath('data.bookings.0.startsAt', $active->starts_at->toIso8601String())
-            ->assertJsonPath('data.bookings.0.endsAt', $active->ends_at->toIso8601String())
-            ->assertJsonCount(1, 'data.bookings')
-            ->assertJsonMissingPath('data.bookings.0.userId')
-            ->assertJsonStructure(['timestamp']);
+            ->assertXmlPath('status', 'S')
+            ->assertXmlPath('requestId', 'demo-1')
+            ->assertXmlPath('data.facilityId', $facility->id)
+            ->assertXmlPath('data.bookings.0.startsAt', $active->starts_at->toIso8601String())
+            ->assertXmlPath('data.bookings.0.endsAt', $active->ends_at->toIso8601String())
+            ->assertXmlCount(1, 'data.bookings')
+            ->assertXmlMissing('data.bookings.0.userId')
+            ->assertXmlHas('timestamp');
     }
 
     public function test_booking_timeline_marks_booked_and_closed_slots_and_releases_cancelled_slots(): void
@@ -356,14 +357,19 @@ class BookingManagementTest extends TestCase
         $url = route('api.bookings.no-show');
         $payload = ['bookingId' => $booking->id, 'requestId' => 'attendance-1'];
         $headers = ['Authorization' => 'Bearer test-attendance-key'];
-        $this->postJson($url, $payload)->assertUnauthorized()->assertJsonStructure(['status', 'timestamp']);
-        $this->postJson($url, $payload, $headers)->assertUnprocessable();
+        $this->postXml($url, $payload)->assertUnauthorized()->assertXmlHas('status', 'timestamp');
+        $this->postXml($url, $payload, $headers)->assertUnprocessable();
 
         $this->travel(135)->minutes();
-        $this->postJson($url, $payload, $headers)->assertOk()->assertJsonPath('data.status', 'no_show');
+        $this->postXml($url, $payload, $headers)->assertOk()
+            ->assertXmlPath('data.bookingId', $booking->id)
+            ->assertXmlPath('data.status', 'no_show')
+            ->assertXmlPath('data.processed', true);
         $markedAt = $booking->fresh()->no_show_at->toIso8601String();
         $this->travel(5)->minutes();
-        $this->postJson($url, $payload, $headers)->assertOk()->assertJsonPath('data.noShowAt', $markedAt);
+        $this->postXml($url, $payload, $headers)->assertOk()
+            ->assertXmlPath('data.noShowAt', $markedAt)
+            ->assertXmlPath('data.processed', false);
     }
 
     public function test_attendance_completes_a_started_booking_once_and_its_remaining_time_is_released(): void
@@ -377,22 +383,22 @@ class BookingManagementTest extends TestCase
         $url = route('api.bookings.completed');
         $payload = ['bookingId' => $booking->id, 'requestId' => 'attendance-2'];
         $headers = ['Authorization' => 'Bearer test-attendance-key'];
-        $this->postJson($url, $payload)->assertUnauthorized();
-        $this->postJson($url, $payload, $headers)->assertConflict()
-            ->assertJsonPath('requestId', 'attendance-2')
-            ->assertJsonPath('message', 'A booking cannot be completed before it starts.');
+        $this->postXml($url, $payload)->assertUnauthorized();
+        $this->postXml($url, $payload, $headers)->assertConflict()
+            ->assertXmlPath('requestId', 'attendance-2')
+            ->assertXmlPath('message', 'A booking cannot be completed before it starts.');
 
         $this->travelTo(CarbonImmutable::parse('2030-01-07 10:30', 'Asia/Kuala_Lumpur'));
-        $this->postJson($url, $payload, $headers)->assertOk()
-            ->assertJsonPath('status', 'S')
-            ->assertJsonPath('requestId', 'attendance-2')
-            ->assertJsonPath('data.status', 'completed')
-            ->assertJsonPath('data.processed', true);
+        $this->postXml($url, $payload, $headers)->assertOk()
+            ->assertXmlPath('status', 'S')
+            ->assertXmlPath('requestId', 'attendance-2')
+            ->assertXmlPath('data.status', 'completed')
+            ->assertXmlPath('data.processed', true);
         $completedAt = $booking->fresh()->completed_at->toIso8601String();
         $this->travel(5)->minutes();
-        $this->postJson($url, $payload, $headers)->assertOk()
-            ->assertJsonPath('data.completedAt', $completedAt)
-            ->assertJsonPath('data.processed', false);
+        $this->postXml($url, $payload, $headers)->assertOk()
+            ->assertXmlPath('data.completedAt', $completedAt)
+            ->assertXmlPath('data.processed', false);
 
         $this->actingAs($member);
         $this->get(route('bookings.show', $booking))->assertOk()->assertSee('Completed')->assertSee('Completed at check-out');
@@ -402,9 +408,9 @@ class BookingManagementTest extends TestCase
         $this->assertSame(2, Booking::query()->where('facility_id', $facility->id)->count());
 
         $cancelled = Booking::factory()->create(['status' => BookingStatus::Cancelled]);
-        $this->postJson($url, ['bookingId' => $cancelled->id, 'requestId' => 'attendance-3'], $headers)->assertConflict()
-            ->assertJsonPath('message', 'Only a confirmed booking can be completed.');
-        $this->postJson($url, ['bookingId' => 999999, 'requestId' => 'attendance-4'], $headers)->assertNotFound();
+        $this->postXml($url, ['bookingId' => $cancelled->id, 'requestId' => 'attendance-3'], $headers)->assertConflict()
+            ->assertXmlPath('message', 'Only a confirmed booking can be completed.');
+        $this->postXml($url, ['bookingId' => 999999, 'requestId' => 'attendance-4'], $headers)->assertNotFound();
     }
 
     public function test_facility_can_cancel_the_bookings_that_overlap_an_emergency_closure_all_or_none(): void
@@ -423,11 +429,12 @@ class BookingManagementTest extends TestCase
         ];
         $headers = ['Authorization' => 'Bearer facility-key'];
 
-        $this->postJson($url, $payload)->assertUnauthorized();
-        $this->postJson($url, ['reason' => ''] + $payload, $headers)->assertUnprocessable()->assertJsonValidationErrors('reason');
-        $this->postJson($url, $payload, $headers)->assertOk()
-            ->assertJsonPath('requestId', 'facility-9')
-            ->assertJsonPath('data.cancelled', [['bookingId' => $overlapping->id, 'bookingReference' => '111111']]);
+        $this->postXml($url, $payload)->assertUnauthorized();
+        $this->postXml($url, ['reason' => '   '] + $payload, $headers)->assertUnprocessable()->assertXmlHas('errors.reason');
+        $this->postXml($url, $payload, $headers)->assertOk()
+            ->assertXmlPath('requestId', 'facility-9')
+            ->assertXmlPath('data.facilityId', $facility->id)
+            ->assertXmlPath('data.cancelled', [['bookingId' => $overlapping->id, 'bookingReference' => '111111']]);
         $overlapping->refresh();
         $this->assertSame(BookingStatus::Cancelled, $overlapping->status);
         $this->assertSame('Burst water pipe', $overlapping->cancellation_reason);
@@ -436,9 +443,9 @@ class BookingManagementTest extends TestCase
 
         $this->travelTo(CarbonImmutable::parse('2030-01-07 12:05', 'Asia/Kuala_Lumpur'));
         $next = Booking::factory()->for($facility)->create(['starts_at' => '2030-01-07 14:00', 'ends_at' => '2030-01-07 15:00']);
-        $this->postJson($url, ['startsAt' => '2030-01-07T12:30:00+08:00', 'endsAt' => '2030-01-07T15:00:00+08:00'] + $payload, $headers)
+        $this->postXml($url, ['startsAt' => '2030-01-07T12:30:00+08:00', 'endsAt' => '2030-01-07T15:00:00+08:00'] + $payload, $headers)
             ->assertConflict()
-            ->assertJsonPath('requestId', 'facility-9');
+            ->assertXmlPath('requestId', 'facility-9');
         $this->assertSame(BookingStatus::Confirmed, $touching->fresh()->status);
         $this->assertSame(BookingStatus::Confirmed, $next->fresh()->status);
     }
@@ -451,13 +458,20 @@ class BookingManagementTest extends TestCase
         $this->actingAs(User::factory()->create());
         Http::preventStrayRequests();
         Http::fake([$url.'*' => Http::sequence()
-            ->push(['status' => 'S', 'timestamp' => 'invalid', 'data' => ['available' => true]])
-            ->push([
+            ->pushResponse(self::xmlResponse(['status' => 'S', 'timestamp' => 'invalid', 'data' => ['available' => true]]))
+            ->push(json_encode([
                 'status' => 'S',
                 'timestamp' => '2030-01-07T00:00:00+00:00',
                 'data' => ['facilityId' => $facility->id, 'available' => true, 'code' => 'available', 'message' => 'Open.'],
-            ])]);
+            ]), 200, ['Content-Type' => 'application/json'])
+            ->pushResponse(self::xmlResponse([
+                'status' => 'S',
+                'timestamp' => '2030-01-07T00:00:00+00:00',
+                'data' => ['facilityId' => $facility->id, 'available' => true, 'code' => 'available', 'message' => 'Open.'],
+            ]))]);
 
+        $this->post(route('bookings.store'), $this->slot($facility))->assertSessionHasErrors();
+        $this->assertDatabaseCount('bookings', 0);
         $this->post(route('bookings.store'), $this->slot($facility))->assertSessionHasErrors();
         $this->assertDatabaseCount('bookings', 0);
         $this->post(route('bookings.store'), $this->slot($facility))->assertSessionHasNoErrors();

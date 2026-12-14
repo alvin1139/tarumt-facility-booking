@@ -7,6 +7,7 @@
 
 namespace App\Services\Bookings;
 
+use App\Http\Responses\XmlMessage;
 use App\Models\Facility;
 use App\Services\Facilities\FacilityAvailabilityFacade;
 use Carbon\CarbonImmutable;
@@ -38,7 +39,7 @@ final class FacilityOperatingTimeClient
             throw $this->unavailable();
         }
 
-        $request = Http::acceptJson()->connectTimeout(2)->timeout(4)->withoutRedirecting();
+        $request = Http::accept(XmlMessage::CONTENT_TYPE)->connectTimeout(2)->timeout(4)->withoutRedirecting();
         $token = config('services.facility.token');
         if (filled($token)) {
             $request->withToken((string) $token);
@@ -56,7 +57,7 @@ final class FacilityOperatingTimeClient
             throw $this->unavailable();
         }
 
-        $result = $response->json();
+        $result = XmlMessage::readResponse($response->body());
         if (! $response->successful() || ! is_array($result)) {
             throw $this->unavailable();
         }

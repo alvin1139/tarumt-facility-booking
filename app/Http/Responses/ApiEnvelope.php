@@ -8,13 +8,14 @@
 namespace App\Http\Responses;
 
 use Carbon\CarbonImmutable;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 
 /**
  * The interface agreement (IFA) shared by every module web service.
  *
- * Request: requestId and/or timestamp. Response: status (S = success, F = failed request,
+ * Request: requestId and/or timestamp, in the query string of a GET or in the XML <request> body of a POST.
+ * Response: an XML <response> document (see XmlMessage) with status (S = success, F = failed request,
  * E = server error), timestamp in UTC, the caller's requestId, then data, message or errors.
  */
 final class ApiEnvelope
@@ -28,25 +29,30 @@ final class ApiEnvelope
     ];
 
     /** @param array<string, mixed> $data */
-    public static function success(Request $request, array $data, int $httpStatus = 200): JsonResponse
+    public static function success(Request $request, array $data, int $httpStatus = 200): Response
     {
         return self::respond($request, 'S', ['data' => $data], $httpStatus);
     }
 
     /** @param array<string, mixed> $details A message or validation errors. */
-    public static function failure(Request $request, array $details, int $httpStatus): JsonResponse
+    public static function failure(Request $request, array $details, int $httpStatus): Response
     {
         return self::respond($request, $httpStatus >= 500 ? 'E' : 'F', $details, $httpStatus);
     }
 
     /** @param array<string, mixed> $body */
-    public static function respond(Request $request, string $status, array $body, int $httpStatus): JsonResponse
+    public static function respond(Request $request, string $status, array $body, int $httpStatus): Response
     {
-        return response()->json([
+        $envelope = [
             'status' => $status,
             'timestamp' => CarbonImmutable::now('UTC')->toIso8601String(),
             'requestId' => self::requestId($request),
-        ] + $body, $httpStatus, ['Cache-Control' => 'no-store']);
+        ] + $body;
+
+        return response(XmlMessage::response($envelope), $httpStatus, [
+            'Content-Type' => XmlMessage::CONTENT_TYPE.'; charset=UTF-8',
+            'Cache-Control' => 'no-store',
+        ]);
     }
 
     /** The caller's requestId, echoed only when it has the agreed format so other input is never reflected. */

@@ -10,14 +10,14 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiEnvelope;
 use App\Models\BookingReport;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
 
 /** Web service that returns a saved booking report to another system. */
 class BookingReportIntegrationController extends Controller
 {
-    public function show(Request $request, string $report): JsonResponse
+    public function show(Request $request, string $report): Response
     {
         $validator = Validator::make($request->query(), ApiEnvelope::REQUEST_RULES);
         if ($validator->fails()) {

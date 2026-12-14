@@ -7,6 +7,7 @@
 
 namespace App\Services\Facilities;
 
+use App\Http\Responses\XmlMessage;
 use App\Models\Facility;
 use App\Services\Bookings\BookingService;
 use App\Services\Bookings\ConfirmedBookingSlots;
@@ -19,7 +20,10 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-/** Consumes the Booking module web services that the Facility module needs before it changes a schedule. */
+/**
+ * Consumes the Booking module web services that the Facility module needs before it changes a schedule.
+ * It reads each XML <response> document, and posts an XML <request> document to cancel bookings for a closure.
+ */
 class BookingAvailabilityClient
 {
     private const TIME_FORMAT = 'Y-m-d\TH:i:sP';
@@ -56,7 +60,7 @@ class BookingAvailabilityClient
             throw $this->unavailable(self::CHECK_FAILED);
         }
 
-        $result = $response->json();
+        $result = XmlMessage::readResponse($response->body());
         if (! $response->successful() || ! is_array($result)) {
             throw $this->unavailable(self::CHECK_FAILED);
         }
@@ -112,19 +116,20 @@ class BookingAvailabilityClient
         }
 
         $requestId = (string) Str::uuid();
+        $body = XmlMessage::request([
+            'facilityId' => $facility->id,
+            'startsAt' => $start->toIso8601String(),
+            'endsAt' => $end->toIso8601String(),
+            'reason' => $reason,
+            'requestId' => $requestId,
+        ]);
         try {
-            $response = $this->client($url, self::CANCEL_FAILED)->asJson()->post($url, [
-                'facilityId' => $facility->id,
-                'startsAt' => $start->toIso8601String(),
-                'endsAt' => $end->toIso8601String(),
-                'reason' => $reason,
-                'requestId' => $requestId,
-            ]);
+            $response = $this->client($url, self::CANCEL_FAILED)->withBody($body, XmlMessage::CONTENT_TYPE)->post($url);
         } catch (ConnectionException) {
             throw $this->unavailable(self::CANCEL_FAILED);
         }
 
-        $result = $response->json();
+        $result = XmlMessage::readResponse($response->body());
         if ($response->status() === 409 && is_string($result['message'] ?? null)) {
             // The Booking module refused, for example because one of the bookings has already started.
             throw $this->unavailable(Str::limit($result['message'], 255));
@@ -154,7 +159,7 @@ class BookingAvailabilityClient
             throw $this->unavailable($failure);
         }
 
-        $request = Http::acceptJson()->connectTimeout(2)->timeout(4)->withoutRedirecting();
+        $request = Http::accept(XmlMessage::CONTENT_TYPE)->connectTimeout(2)->timeout(4)->withoutRedirecting();
         $token = config('services.booking.token');
         if (filled($token)) {
             $request->withToken((string) $token);

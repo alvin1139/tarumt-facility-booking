@@ -7,6 +7,7 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Responses\XmlMessage;
 use App\Models\BookingReport;
 use App\Models\Facility;
 use App\Services\Facilities\FacilityAvailabilityFacade;
@@ -18,14 +19,18 @@ use Illuminate\Console\Command;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use ValueError;
 
-#[Signature('integration:demo')]
+#[Signature('integration:demo {--xml : Also print the XML document each service answered with}')]
 #[Description('Check the four module APIs on the running module API server (port 8001)')]
 class IntegrationDemo extends Command
 {
     /** The module API server that start-system.bat starts; the modules call each other's web services here. */
     private const API_SERVER_ORIGIN = 'http://127.0.0.1:8001';
+
+    /** @var array<string, string> The XML document each service answered with, by endpoint. */
+    private array $answers = [];
 
     public function handle(): int
     {
@@ -68,8 +73,16 @@ class IntegrationDemo extends Command
                 }),
         ];
 
-        $this->line('Read-only API demo for '.self::API_SERVER_ORIGIN);
+        $this->line('Read-only API demo for '.self::API_SERVER_ORIGIN.' (every answer is an XML response document)');
         $this->table(['Endpoint', 'requestId', 'status', 'timestamp (UTC)', 'Result'], $rows);
+
+        if ($this->option('xml')) {
+            foreach ($this->answers as $endpoint => $xml) {
+                $this->newLine();
+                $this->line($endpoint);
+                $this->line(OutputFormatter::escape(trim($xml)));
+            }
+        }
 
         return in_array(false, array_map(fn (array $row): bool => $row[4] === 'HTTP 200', $rows), true)
             ? self::FAILURE
@@ -88,7 +101,7 @@ class IntegrationDemo extends Command
         }
 
         $requestId = (string) Str::uuid();
-        $client = Http::acceptJson()->withoutRedirecting()
+        $client = Http::accept(XmlMessage::CONTENT_TYPE)->withoutRedirecting()
             ->withOptions(['proxy' => ''])->connectTimeout(2)->timeout(5);
         if ($token !== null) {
             $client->withToken($token);
@@ -100,11 +113,15 @@ class IntegrationDemo extends Command
             return [$endpoint, $requestId, '-', '-', 'Start the system with start-system.bat (module API server on port 8001) and retry.'];
         }
 
-        $status = $response->json('status');
-        $timestamp = $this->utcTimestamp($response->json('timestamp'));
-        $matchesId = $response->json('requestId') === $requestId;
+        $this->answers[$endpoint] = $response->body();
+        $envelope = XmlMessage::readResponse($response->body());
+        $status = $envelope['status'] ?? null;
+        $timestamp = $this->utcTimestamp($envelope['timestamp'] ?? null);
+        $matchesId = ($envelope['requestId'] ?? null) === $requestId;
         $result = 'HTTP '.$response->status();
-        if ($response->status() === 200 && ($status !== 'S' || $timestamp === '-' || ! $matchesId)) {
+        if ($envelope === null) {
+            $result .= ' (not an XML response document)';
+        } elseif ($response->status() === 200 && ($status !== 'S' || $timestamp === '-' || ! $matchesId)) {
             $result .= ' (invalid response envelope)';
         }
 

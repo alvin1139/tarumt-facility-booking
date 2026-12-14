@@ -13,14 +13,14 @@ use App\Models\AttendanceRecord;
 use App\Services\Facilities\FacilityAvailabilityFacade;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
 
 /** Web service the Booking Reports module calls to read attendance for the bookings in a report. */
 class AttendanceRecordsController extends Controller
 {
-    public function index(Request $request): JsonResponse
+    public function index(Request $request): Response
     {
         $validator = Validator::make($request->query(), ApiEnvelope::REQUEST_RULES + [
             'from' => ['required', 'date_format:Y-m-d'],

@@ -324,20 +324,22 @@ class AttendanceManagementTest extends TestCase
 
         $route = ['from' => '2030-01-07', 'to' => '2030-01-07', 'facilityId' => $facility->id];
         $url = route('api.attendance.records', $route + ['requestId' => 'attendance-report']);
-        $this->getJson($url)->assertUnauthorized();
-        $this->withToken('incorrect-token')->getJson($url)->assertUnauthorized();
-        $this->withToken('test-reports-token')->getJson(route('api.attendance.records', $route))->assertUnprocessable();
-        $this->getJson($url)->assertOk()
-            ->assertJsonPath('status', 'S')
-            ->assertJsonPath('requestId', 'attendance-report')
-            ->assertJsonStructure(['timestamp'])
-            ->assertJsonCount(1, 'data.records')
-            ->assertJsonPath('data.total', 1)
-            ->assertJsonPath('data.records.0.bookingId', $visible->booking->id)
-            ->assertJsonPath('data.records.0.bookingReference', '004816')
-            ->assertJsonPath('data.records.0.status', 'checked_out')
-            ->assertJsonPath('data.records.0.durationMinutes', 38)
-            ->assertJsonMissingPath('data.records.0.email')
+        $this->getXml($url)->assertUnauthorized();
+        $this->withToken('incorrect-token')->getXml($url)->assertUnauthorized();
+        $this->withToken('test-reports-token')->getXml(route('api.attendance.records', $route))->assertUnprocessable();
+        $this->getXml($url)->assertOk()
+            ->assertXmlPath('status', 'S')
+            ->assertXmlPath('requestId', 'attendance-report')
+            ->assertXmlHas('timestamp')
+            ->assertXmlCount(1, 'data.records')
+            ->assertXmlPath('data.total', 1)
+            ->assertXmlPath('data.hasMore', false)
+            ->assertXmlPath('data.records.0.bookingId', $visible->booking->id)
+            ->assertXmlPath('data.records.0.bookingReference', '004816')
+            ->assertXmlPath('data.records.0.status', 'checked_out')
+            ->assertXmlPath('data.records.0.missedAt', null)
+            ->assertXmlPath('data.records.0.durationMinutes', 38)
+            ->assertXmlMissing('data.records.0.email')
             ->assertDontSee($archived->booking->booking_code);
     }
 
@@ -348,10 +350,10 @@ class AttendanceManagementTest extends TestCase
         $endpoint = 'https://booking.example.test/api/v1/bookings/no-show';
         config(['services.booking.no_show_url' => $endpoint, 'services.booking.attendance_token' => 'test-booking-token']);
         Http::preventStrayRequests();
-        Http::fake([$endpoint => fn (ClientRequest $request) => Http::response([
+        Http::fake([$endpoint => fn (ClientRequest $request) => self::xmlResponse([
             'status' => 'S',
             'timestamp' => '2030-01-07T02:20:00+00:00',
-            'requestId' => $request['requestId'],
+            'requestId' => self::sentXml($request)['requestId'],
             'data' => [
                 'bookingId' => $booking->id,
                 'status' => 'no_show',
@@ -365,8 +367,9 @@ class AttendanceManagementTest extends TestCase
         Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'POST'
             && $request->url() === $endpoint
             && $request->hasHeader('Authorization', 'Bearer test-booking-token')
-            && $request['bookingId'] === $booking->id
-            && Str::isUuid($request['requestId']));
+            && $request->hasHeader('Content-Type', 'application/xml')
+            && self::sentXml($request)['bookingId'] === $booking->id
+            && Str::isUuid(self::sentXml($request)['requestId']));
     }
 
     public function test_check_out_completes_the_booking_and_releases_the_remaining_time(): void
@@ -419,13 +422,13 @@ class AttendanceManagementTest extends TestCase
         $serviceIsUp = false;
         Http::fake([$endpoint => function (ClientRequest $request) use (&$serviceIsUp, $booking) {
             return $serviceIsUp
-                ? Http::response([
+                ? self::xmlResponse([
                     'status' => 'S',
                     'timestamp' => '2030-01-07T02:30:00+00:00',
-                    'requestId' => $request['requestId'],
+                    'requestId' => self::sentXml($request)['requestId'],
                     'data' => ['bookingId' => $booking->id, 'status' => 'completed', 'completedAt' => '2030-01-07T10:30:00+08:00', 'processed' => true],
                 ])
-                : Http::response(['status' => 'E', 'timestamp' => '2030-01-07T02:20:00+00:00', 'message' => 'Unavailable'], 503);
+                : self::xmlResponse(['status' => 'E', 'timestamp' => '2030-01-07T02:20:00+00:00', 'message' => 'Unavailable'], 503);
         }]);
 
         $this->at('10:20');
@@ -441,8 +444,8 @@ class AttendanceManagementTest extends TestCase
         Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'POST'
             && $request->url() === $endpoint
             && $request->hasHeader('Authorization', 'Bearer test-booking-token')
-            && $request['bookingId'] === $booking->id
-            && Str::isUuid($request['requestId']));
+            && self::sentXml($request)['bookingId'] === $booking->id
+            && Str::isUuid(self::sentXml($request)['requestId']));
     }
 
     public function test_a_member_still_checked_in_is_checked_out_when_the_booking_ends(): void

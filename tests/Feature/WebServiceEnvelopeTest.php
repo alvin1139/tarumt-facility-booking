@@ -7,6 +7,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Responses\XmlMessage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -38,10 +39,11 @@ class WebServiceEnvelopeTest extends TestCase
         foreach ([null, 'a-wrong-token'] as $token) {
             $response = $this->callService($method, $uri, ['requestId' => 'caller-1'], $token)
                 ->assertUnauthorized()
-                ->assertJsonPath('status', 'F')
-                ->assertJsonPath('requestId', 'caller-1')
-                ->assertJsonPath('message', 'Authentication is required.');
-            $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/', $response->json('timestamp'));
+                ->assertHeader('Content-Type', 'application/xml; charset=UTF-8')
+                ->assertXmlPath('status', 'F')
+                ->assertXmlPath('requestId', 'caller-1')
+                ->assertXmlPath('message', 'Authentication is required.');
+            $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/', $response->xml('timestamp'));
             $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
         }
 
@@ -56,37 +58,65 @@ class WebServiceEnvelopeTest extends TestCase
 
         $this->callService('GET', '/api/v1/reports/999', ['requestId' => 'report-check-7'], 'reports-token')
             ->assertNotFound()
-            ->assertJsonPath('status', 'F')
-            ->assertJsonPath('requestId', 'report-check-7')
-            ->assertJsonPath('message', 'Booking report not found.');
+            ->assertXmlPath('status', 'F')
+            ->assertXmlPath('requestId', 'report-check-7')
+            ->assertXmlPath('message', 'Booking report not found.');
 
         $this->callService('GET', '/api/v1/reports/999', ['requestId' => '<script>alert(1)</script>'], 'reports-token')
             ->assertUnprocessable()
-            ->assertJsonPath('status', 'F')
-            ->assertJsonPath('requestId', null)
-            ->assertJsonValidationErrors('requestId')
-            ->assertDontSee('<script>', false);
+            ->assertXmlPath('status', 'F')
+            ->assertXmlPath('requestId', null)
+            ->assertXmlHas('errors.requestId')
+            ->assertDontSee('script', false);
     }
 
     public function test_unknown_addresses_and_the_rate_limit_answer_in_the_shared_format(): void
     {
-        $this->getJson('/api/v1/reports/not-a-number?requestId=lost-1')
+        $this->getXml('/api/v1/reports/not-a-number?requestId=lost-1')
             ->assertNotFound()
-            ->assertJsonPath('status', 'F')
-            ->assertJsonPath('requestId', 'lost-1')
-            ->assertJsonPath('message', 'The requested web service was not found.');
+            ->assertHeader('Content-Type', 'application/xml; charset=UTF-8')
+            ->assertXmlPath('status', 'F')
+            ->assertXmlPath('requestId', 'lost-1')
+            ->assertXmlPath('message', 'The requested web service was not found.');
 
         // Failed sign-in attempts count toward the limit, so a token cannot be guessed quickly.
         for ($attempt = 1; $attempt <= 60; $attempt++) {
-            $this->getJson('/api/v1/facilities/availability?requestId=guess-'.$attempt)->assertUnauthorized();
+            $this->getXml('/api/v1/facilities/availability?requestId=guess-'.$attempt)->assertUnauthorized();
         }
 
-        $this->getJson('/api/v1/facilities/availability?requestId=guess-61')
+        $this->getXml('/api/v1/facilities/availability?requestId=guess-61')
             ->assertTooManyRequests()
-            ->assertJsonPath('status', 'F')
-            ->assertJsonPath('requestId', 'guess-61')
-            ->assertJsonPath('message', 'Too many requests. Try again later.')
+            ->assertXmlPath('status', 'F')
+            ->assertXmlPath('requestId', 'guess-61')
+            ->assertXmlPath('message', 'Too many requests. Try again later.')
             ->assertHeader('Retry-After');
+    }
+
+    public function test_a_post_must_send_a_well_formed_xml_request_document(): void
+    {
+        config(['services.booking.attendance_token' => 'attendance-token']);
+        $uri = '/api/v1/bookings/no-show';
+
+        $this->withToken('attendance-token')->postJson($uri, ['bookingId' => 1, 'requestId' => 'json-1'])
+            ->assertStatus(415)
+            ->assertXmlPath('status', 'F')
+            ->assertXmlPath('message', 'Send the request body as XML (Content-Type: application/xml).');
+
+        $broken = '<request><bookingId type="integer">1</bookingId><requestId>broken-1</request>';
+        $this->postRaw($uri, $broken)->assertStatus(400)
+            ->assertXmlPath('message', 'The request body is not a well-formed XML <request> document.');
+
+        $this->postRaw($uri, XmlMessage::response(['bookingId' => 1, 'requestId' => 'wrong-root-1']))->assertStatus(400);
+        $this->postRaw($uri, '<request><bookingId type="integer">one</bookingId></request>')->assertStatus(400);
+
+        // An external entity could read a file from the server (XXE), so any document type declaration is refused.
+        $file = str_replace('\\', '/', base_path('composer.json'));
+        $entity = '<?xml version="1.0"?><!DOCTYPE request [<!ENTITY file SYSTEM "file:///'.$file.'">]>'
+            .'<request><bookingId type="integer">1</bookingId><requestId>&file;</requestId></request>';
+        $this->postRaw($uri, $entity)->assertStatus(400)->assertDontSee('laravel/framework', false);
+
+        $tooLarge = XmlMessage::request(['bookingId' => 1, 'requestId' => 'large-1', 'note' => str_repeat('a', 70000)]);
+        $this->postRaw($uri, $tooLarge)->assertStatus(413)->assertXmlPath('message', 'The request body is too large.');
     }
 
     /** @param array<string, string> $data */
@@ -95,7 +125,14 @@ class WebServiceEnvelopeTest extends TestCase
         $headers = $token === null ? [] : ['Authorization' => 'Bearer '.$token];
 
         return $method === 'POST'
-            ? $this->postJson($uri, $data, $headers)
-            : $this->getJson($uri.'?'.http_build_query($data), $headers);
+            ? $this->postXml($uri, $data, $headers)
+            : $this->getXml($uri.'?'.http_build_query($data), $headers);
+    }
+
+    private function postRaw(string $uri, string $body): TestResponse
+    {
+        $server = $this->transformHeadersToServerVars(['Content-Type' => 'application/xml', 'Accept' => 'application/xml']);
+
+        return $this->call('POST', $uri, [], [], [], $server, $body);
     }
 }

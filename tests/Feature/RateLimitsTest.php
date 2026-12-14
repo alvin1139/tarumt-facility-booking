@@ -18,7 +18,7 @@ class RateLimitsTest extends TestCase
     public function test_calls_between_modules_do_not_use_up_the_sign_in_attempts(): void
     {
         for ($call = 1; $call <= 20; $call++) {
-            $this->getJson('/api/v1/bookings/confirmed-slots')->assertUnauthorized();
+            $this->getXml('/api/v1/bookings/confirmed-slots')->assertUnauthorized();
         }
 
         $attempt = ['email' => 'nobody@example.test', 'password' => 'not-the-password'];
@@ -32,13 +32,13 @@ class RateLimitsTest extends TestCase
     public function test_each_web_service_keeps_its_own_limit(): void
     {
         for ($call = 1; $call <= 60; $call++) {
-            $this->getJson('/api/v1/bookings/confirmed-slots')->assertUnauthorized();
+            $this->getXml('/api/v1/bookings/confirmed-slots')->assertUnauthorized();
         }
-        $this->getJson('/api/v1/bookings/confirmed-slots')->assertTooManyRequests();
+        $this->getXml('/api/v1/bookings/confirmed-slots')->assertTooManyRequests();
 
-        $this->getJson('/api/v1/facilities/availability')->assertUnauthorized();
-        $this->postJson('/api/v1/bookings/no-show')->assertUnauthorized();
-        $this->getJson('/api/v1/attendance/records')->assertUnauthorized();
+        $this->getXml('/api/v1/facilities/availability')->assertUnauthorized();
+        $this->postXml('/api/v1/bookings/no-show')->assertUnauthorized();
+        $this->getXml('/api/v1/attendance/records')->assertUnauthorized();
     }
 
     public function test_check_ins_do_not_use_up_the_limit_for_processing_missed_bookings(): void

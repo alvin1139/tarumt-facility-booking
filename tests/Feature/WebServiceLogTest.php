@@ -9,6 +9,7 @@ namespace Tests\Feature;
 
 use App\Models\Facility;
 use App\Services\Facilities\BookingAvailabilityClient;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -53,7 +54,7 @@ class WebServiceLogTest extends TestCase
         Http::fake([self::SLOTS_URL.'*' => function (Request $request) use ($facility) {
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 
-            return Http::response([
+            return self::xmlResponse([
                 'status' => 'S',
                 'timestamp' => '2026-12-12T02:00:00+00:00',
                 'requestId' => $query['requestId'],
@@ -72,6 +73,31 @@ class WebServiceLogTest extends TestCase
         $this->assertStringContainsString('"httpStatus":200', $log);
         $this->assertStringContainsString('"status":"S"', $log);
         $this->assertStringContainsString('"timestamp":"2026-12-12T02:00:00+00:00"', $log);
+        $this->assertStringContainsString('<bookings type=\\"list\\"/>', $log);
+        $this->assertStringNotContainsString('private-booking-token', $log);
+    }
+
+    public function test_a_post_is_logged_with_the_xml_request_document_it_sent(): void
+    {
+        $url = 'http://127.0.0.1:8001/api/v1/bookings/closure-cancellations';
+        config(['services.booking.closure_cancellations_url' => $url]);
+        $facility = Facility::factory()->create();
+        Http::fake([$url => fn (Request $request) => self::xmlResponse([
+            'status' => 'S',
+            'timestamp' => '2026-12-12T02:00:00+00:00',
+            'requestId' => self::sentXml($request)['requestId'],
+            'data' => ['facilityId' => $facility->id, 'cancelled' => []],
+        ])]);
+
+        $start = CarbonImmutable::parse('2030-01-07 09:00', 'Asia/Kuala_Lumpur');
+        app(BookingAvailabilityClient::class)->cancelForClosure($facility, $start, $start->addHours(3), 'Burst water pipe');
+
+        $log = (string) file_get_contents($this->logPath);
+        $this->assertStringContainsString('INFO: Facility Management -> Booking Management: POST /api/v1/bookings/closure-cancellations', $log);
+        $this->assertCount(1, file($this->logPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES), 'Each call is one log line.');
+        $this->assertStringContainsString('<request><facilityId type=\\"integer\\">'.$facility->id.'</facilityId>', $log);
+        $this->assertStringContainsString('<reason>Burst water pipe</reason>', $log);
+        $this->assertStringContainsString('<cancelled type=\\"list\\"/></data></response>', $log);
         $this->assertStringNotContainsString('private-booking-token', $log);
     }
 

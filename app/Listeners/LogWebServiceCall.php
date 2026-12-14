@@ -7,6 +7,7 @@
 
 namespace App\Listeners;
 
+use App\Http\Responses\XmlMessage;
 use Illuminate\Http\Client\Events\ConnectionFailed;
 use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Http\Client\Request;
@@ -15,7 +16,7 @@ use Illuminate\Support\Str;
 
 /**
  * Records every call one module makes to another module's web service in storage/logs/webservice.log,
- * so each request and response can be shown as evidence of the data exchange. Credentials are never written.
+ * so each XML request and response can be shown as evidence of the data exchange. Credentials are never written.
  */
 class LogWebServiceCall
 {
@@ -37,8 +38,7 @@ class LogWebServiceCall
             return;
         }
 
-        $body = $event->response->json();
-        $body = is_array($body) ? $body : [];
+        $body = XmlMessage::readResponse($event->response->body()) ?? [];
         $seconds = $event->response->handlerStats()['total_time'] ?? null;
 
         Log::channel('webservice')->info($this->summary($event->request, $service), [
@@ -49,7 +49,7 @@ class LogWebServiceCall
                 'requestId' => $body['requestId'] ?? null,
                 'timestamp' => $body['timestamp'] ?? null,
                 'durationMs' => is_numeric($seconds) ? (int) round($seconds * 1000) : null,
-                'body' => Str::limit($event->response->body(), 500),
+                'body' => $this->excerpt($event->response->body()),
             ],
         ]);
     }
@@ -88,14 +88,20 @@ class LogWebServiceCall
         return "{$service['consumer']} -> {$service['provider']}: {$request->method()} {$path}";
     }
 
-    /** @return array{method: string, url: string, body?: array<mixed>} */
+    /** @return array{method: string, url: string, body?: string} The body is the XML <request> document a POST sent. */
     private function requestDetails(Request $request): array
     {
         $details = ['method' => $request->method(), 'url' => $request->url()];
         if ($request->method() !== 'GET') {
-            $details['body'] = $request->data();
+            $details['body'] = $this->excerpt($request->body());
         }
 
         return $details;
+    }
+
+    /** The start of a message body, with the line breaks between XML elements removed so each call stays on one log line. */
+    private function excerpt(string $body): string
+    {
+        return Str::limit((string) preg_replace('/>\s+</', '><', trim($body)), 500);
     }
 }

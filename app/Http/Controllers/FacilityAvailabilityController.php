@@ -11,8 +11,8 @@ use App\Http\Responses\ApiEnvelope;
 use App\Models\Facility;
 use App\Services\Facilities\FacilityAvailabilityFacade;
 use Carbon\CarbonImmutable;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
 
 /** Web service the Booking module calls to ask whether a facility is open for a whole booking period. */
@@ -20,7 +20,7 @@ class FacilityAvailabilityController extends Controller
 {
     public function __construct(private FacilityAvailabilityFacade $availability) {}
 
-    public function api(Request $request): JsonResponse
+    public function api(Request $request): Response
     {
         $validator = Validator::make($request->query(), ApiEnvelope::REQUEST_RULES + [
             'facilityId' => ['required', 'integer', 'min:1'],

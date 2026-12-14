@@ -12,8 +12,9 @@ use App\Http\Controllers\FacilityAvailabilityController;
 use Illuminate\Support\Facades\Route;
 
 // Every module web service is rate limited (the "web-services" limit in AppServiceProvider: 60 calls a minute
-// for each service and caller address), then answers only callers that send that service's token.
-Route::middleware('throttle:web-services')->prefix('v1')->group(function (): void {
+// for each service and caller address), reads the XML <request> body of a POST (ReadXmlRequestBody), then answers
+// only callers that send that service's token. Every answer is an XML <response> document (ApiEnvelope).
+Route::middleware(['throttle:web-services', 'xml.request'])->prefix('v1')->group(function (): void {
     Route::get('/facilities/availability', [FacilityAvailabilityController::class, 'api'])
         ->middleware('service.token:services.facility.token')
         ->name('api.facilities.availability');

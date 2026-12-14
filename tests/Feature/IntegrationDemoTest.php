@@ -55,9 +55,10 @@ class IntegrationDemoTest extends TestCase
             'http://127.0.0.1:8001'.$path.'?*' => function (Request $request) use ($auth, $timestamp) {
                 $this->assertSame('GET', $request->method());
                 $this->assertSame($auth, $request->header('Authorization'));
+                $this->assertSame(['application/xml'], $request->header('Accept'));
                 parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 
-                return Http::response([
+                return self::xmlResponse([
                     'status' => 'S',
                     'requestId' => $query['requestId'],
                     'timestamp' => $timestamp,
@@ -79,7 +80,13 @@ class IntegrationDemoTest extends TestCase
         $this->assertStringNotContainsString('private-reports-token', $output);
         $this->assertStringNotContainsString('private-record-data', $output);
 
-        Http::assertSentCount(4);
+        $this->assertSame(0, Artisan::call('integration:demo', ['--xml' => true]));
+        $output = Artisan::output();
+        $this->assertStringContainsString('<status>S</status>', $output);
+        $this->assertStringContainsString('<name>private-record-data</name>', $output);
+        $this->assertStringNotContainsString('private-reports-token', $output);
+
+        Http::assertSentCount(8);
         $request = Http::recorded()[0][0];
         parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
         $this->assertSame((string) $facility->id, $query['facilityId']);
@@ -91,7 +98,7 @@ class IntegrationDemoTest extends TestCase
     {
         config(['services.attendance.reports_token' => 'private-attendance-token']);
         Http::preventStrayRequests();
-        Http::fake(['http://127.0.0.1:8001/api/v1/attendance/records?*' => Http::response([
+        Http::fake(['http://127.0.0.1:8001/api/v1/attendance/records?*' => self::xmlResponse([
             'status' => 'S',
             'requestId' => 'different-request-id',
             'timestamp' => '2026-12-06T08:00:00+00:00',
@@ -105,6 +112,20 @@ class IntegrationDemoTest extends TestCase
             ->assertFailed();
 
         Http::assertSentCount(1);
+    }
+
+    public function test_demo_flags_an_answer_that_is_not_an_xml_response_document(): void
+    {
+        config(['services.attendance.reports_token' => 'private-attendance-token']);
+        Http::preventStrayRequests();
+        Http::fake(['http://127.0.0.1:8001/api/v1/attendance/records?*' => Http::response([
+            'status' => 'S',
+            'timestamp' => '2026-12-06T08:00:00+00:00',
+        ])]);
+
+        $this->artisan('integration:demo')
+            ->expectsOutputToContain('HTTP 200 (not an XML response document)')
+            ->assertFailed();
     }
 
     public function test_demo_says_how_to_start_the_api_server_when_it_is_not_running(): void

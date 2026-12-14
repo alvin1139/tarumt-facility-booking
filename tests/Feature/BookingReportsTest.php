@@ -252,18 +252,28 @@ class BookingReportsTest extends TestCase
     public function test_report_api_requires_token_and_request_metadata_and_returns_saved_snapshot(): void
     {
         config(['services.reports.token' => 'local-test-report-token']);
-        $report = BookingReport::factory()->create();
+        $counts = ['total' => 1, 'confirmed' => 1, 'cancelled' => 0, 'no_show' => 0, 'completed' => 0];
+        $report = BookingReport::factory()->create(['results' => [
+            'summary' => $counts + ['checked_in' => 0],
+            'facilities' => [['facility_id' => 4, 'name' => 'Sports Hall & Gym'] + $counts],
+            'rows' => [[
+                'booking_id' => 9, 'booking_code' => '000123', 'facility' => 'Sports Hall & Gym', 'booking_date' => '2026-11-25',
+                'starts_at' => '2026-11-25T09:00:00+08:00', 'ends_at' => '2026-11-25T10:00:00+08:00', 'status' => 'confirmed',
+                'attendance_status' => null, 'check_in_at' => null, 'check_out_at' => null, 'usage_minutes' => null,
+            ]],
+        ]]);
         $path = route('api.reports.show', ['report' => $report]);
         $pathWithRequestId = route('api.reports.show', ['report' => $report, 'requestId' => 'check-report-1']);
 
-        $this->getJson($pathWithRequestId)->assertUnauthorized()->assertJsonPath('status', 'F');
-        $this->withToken('local-test-report-token')->getJson($path)->assertUnprocessable()->assertJsonPath('status', 'F');
-        $this->getJson($pathWithRequestId)->assertOk()
-            ->assertJsonStructure(['timestamp', 'data' => ['generatedAt', 'filters', 'results']])
-            ->assertJsonPath('status', 'S')
-            ->assertJsonPath('requestId', 'check-report-1')
-            ->assertJsonPath('data.reportId', $report->id)
-            ->assertJsonPath('data.results', $report->results);
+        $this->getXml($pathWithRequestId)->assertUnauthorized()->assertXmlPath('status', 'F');
+        $this->withToken('local-test-report-token')->getXml($path)->assertUnprocessable()->assertXmlPath('status', 'F');
+        $this->getXml($pathWithRequestId)->assertOk()
+            ->assertXmlHas('timestamp', 'data.generatedAt', 'data.filters', 'data.results')
+            ->assertXmlPath('status', 'S')
+            ->assertXmlPath('requestId', 'check-report-1')
+            ->assertXmlPath('data.reportId', $report->id)
+            ->assertXmlPath('data.filters.facilityId', $report->facility_id)
+            ->assertXmlPath('data.results', $report->results);
     }
 
     public function test_fetched_attendance_is_matched_to_booking_and_invalid_response_keeps_prior_snapshot(): void
@@ -281,7 +291,7 @@ class BookingReportsTest extends TestCase
         Http::fake([$service.'*' => static function (ClientRequest $request) use ($booking, &$returnWrongCode) {
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 
-            return Http::response([
+            return self::xmlResponse([
                 'status' => 'S',
                 'requestId' => $query['requestId'],
                 'timestamp' => '2026-11-26T01:00:00+00:00',

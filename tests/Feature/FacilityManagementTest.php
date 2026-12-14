@@ -226,7 +226,7 @@ class FacilityManagementTest extends TestCase
         ]);
         config(['services.booking.confirmed_slots_url' => 'https://bookings.test/confirmed']);
         Http::preventStrayRequests();
-        Http::fake(['https://bookings.test/confirmed*' => Http::response([
+        Http::fake(['https://bookings.test/confirmed*' => self::xmlResponse([
             'status' => 'S',
             'timestamp' => '2030-01-07T00:00:00+00:00',
             'data' => ['bookings' => [
@@ -263,7 +263,7 @@ class FacilityManagementTest extends TestCase
         $this->actingAs($this->staff());
         $facility = Facility::factory()->create();
         config(['services.booking.confirmed_slots_url' => 'https://bookings.test/confirmed']);
-        Http::fake(['https://bookings.test/confirmed*' => Http::response([], 503)]);
+        Http::fake(['https://bookings.test/confirmed*' => self::xmlResponse(['status' => 'E', 'timestamp' => '2030-01-07T00:00:00+00:00'], 503)]);
 
         $this->from(route('facilities.show', $facility))->post(route('openingSchedules.store', $facility), [
             'day_of_week' => 1, 'opens_at' => '09:00', 'closes_at' => '18:00',
@@ -281,7 +281,7 @@ class FacilityManagementTest extends TestCase
         Http::fake(['https://bookings.test/confirmed*' => function (ClientRequest $request) use ($facility, $mismatchedField) {
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $parameters);
 
-            return Http::response([
+            return self::xmlResponse([
                 'status' => 'S',
                 'timestamp' => '2030-01-07T00:00:00+00:00',
                 'requestId' => $mismatchedField === 'requestId' ? (string) Str::uuid() : $parameters['requestId'],
@@ -340,14 +340,19 @@ class FacilityManagementTest extends TestCase
 
         config(['services.facility.token' => 'test-facility-token']);
         $url = route('api.facilities.availability', $parameters + ['requestId' => 'booking-check-1']);
-        $this->getJson($url)->assertUnauthorized()->assertJsonPath('status', 'F')->assertJsonMissingPath('data');
-        $this->withToken('incorrect-token')->getJson($url)->assertUnauthorized()->assertJsonMissingPath('data');
+        $this->getXml($url)->assertUnauthorized()->assertXmlPath('status', 'F')->assertXmlMissing('data');
+        $this->withToken('incorrect-token')->getXml($url)->assertUnauthorized()->assertXmlMissing('data');
 
         $this->withToken('test-facility-token');
-        $this->getJson(route('api.facilities.availability', $parameters))
-            ->assertUnprocessable()->assertJsonPath('status', 'F')->assertJsonStructure(['timestamp']);
-        $this->getJson(route('api.facilities.availability', $parameters + ['requestId' => 'booking-check-1']))
-            ->assertOk()->assertJsonPath('status', 'S')->assertJsonPath('data.available', true)->assertJsonStructure(['timestamp']);
+        $this->getXml(route('api.facilities.availability', $parameters))
+            ->assertUnprocessable()->assertXmlPath('status', 'F')->assertXmlHas('timestamp', 'errors.requestId');
+        $this->getXml(route('api.facilities.availability', $parameters + ['requestId' => 'booking-check-1']))
+            ->assertOk()
+            ->assertXmlPath('status', 'S')
+            ->assertXmlPath('data.facilityId', $facility->id)
+            ->assertXmlPath('data.available', true)
+            ->assertXmlPath('data.code', 'available')
+            ->assertXmlHas('timestamp');
     }
 
     public function test_emergency_closure_cancels_bookings_that_have_not_started_and_members_see_the_reason(): void
@@ -412,9 +417,9 @@ class FacilityManagementTest extends TestCase
             }
 
             return $refuse
-                ? Http::response(['status' => 'F', 'timestamp' => '2030-01-07T00:05:00+00:00', 'requestId' => $request['requestId'],
+                ? self::xmlResponse(['status' => 'F', 'timestamp' => '2030-01-07T00:05:00+00:00', 'requestId' => self::sentXml($request)['requestId'],
                     'message' => 'Booking 000009 has already started, so it cannot be cancelled.'], 409)
-                : Http::response(['status' => 'S', 'timestamp' => '2030-01-07T00:00:00+00:00', 'requestId' => $request['requestId'],
+                : self::xmlResponse(['status' => 'S', 'timestamp' => '2030-01-07T00:00:00+00:00', 'requestId' => self::sentXml($request)['requestId'],
                     'data' => ['facilityId' => $facility->id, 'cancelled' => [
                         ['bookingId' => 7, 'bookingReference' => '000007'],
                         ['bookingId' => 8, 'bookingReference' => '000008'],
@@ -428,11 +433,15 @@ class FacilityManagementTest extends TestCase
         Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'POST'
             && $request->url() === $url
             && $request->hasHeader('Authorization', 'Bearer facility-to-booking')
-            && $request['facilityId'] === $facility->id
-            && $request['startsAt'] === '2030-01-07T09:00:00+08:00'
-            && $request['endsAt'] === '2030-01-07T12:00:00+08:00'
-            && $request['reason'] === 'Burst water pipe'
-            && Str::isUuid($request['requestId']));
+            && $request->hasHeader('Content-Type', 'application/xml')
+            && self::sentXml($request) === [
+                'facilityId' => $facility->id,
+                'startsAt' => '2030-01-07T09:00:00+08:00',
+                'endsAt' => '2030-01-07T12:00:00+08:00',
+                'reason' => 'Burst water pipe',
+                'requestId' => self::sentXml($request)['requestId'],
+            ]
+            && Str::isUuid(self::sentXml($request)['requestId']));
 
         $refuse = true;
         $this->from(route('facilities.show', $facility))->post(route('unavailablePeriods.store', $facility), array_replace($closure, [
