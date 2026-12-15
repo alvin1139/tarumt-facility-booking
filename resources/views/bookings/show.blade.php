@@ -14,6 +14,7 @@
     @php
         $start = $booking->starts_at->setTimezone('Asia/Kuala_Lumpur');
         $end = $booking->ends_at->setTimezone('Asia/Kuala_Lumpur');
+        $bookingSummary = $booking->facility->name.' · '.$start->format('D, j M Y').' · '.$start->format('H:i').'–'.$end->format('H:i').' MYT';
     @endphp
 
     <div class="booking-form-page">
@@ -86,7 +87,11 @@
                 <div class="booking-form-footer">
                     <p>Cancelling releases the reserved time.</p>
                     <form method="POST" action="{{ route('bookings.cancel', $booking) }}"
-                          onsubmit="return confirm('Cancel this booking and release the reserved time?');">
+                          data-confirm-title="Cancel this booking?"
+                          data-confirm="The reserved time is released so other members can book it. A cancelled booking cannot be restored."
+                          data-confirm-detail="{{ $bookingSummary }}"
+                          data-confirm-button="Cancel booking"
+                          data-confirm-cancel="Keep booking">
                         @csrf
                         @method('PATCH')
                         <button class="button button--danger" type="submit">Cancel booking</button>
@@ -96,7 +101,11 @@
                 <div class="booking-form-footer">
                     <p>Deleting hides this cancelled booking from your list.</p>
                     <form method="POST" action="{{ route('bookings.destroy', $booking) }}"
-                          onsubmit="return confirm('Delete this cancelled booking from your list?');">
+                          data-confirm-title="Delete this cancelled booking?"
+                          data-confirm="It is removed from your booking list. This cannot be undone."
+                          data-confirm-detail="{{ $bookingSummary }}"
+                          data-confirm-button="Delete booking"
+                          data-confirm-cancel="Keep it">
                         @csrf
                         @method('DELETE')
                         <button class="button button--danger" type="submit">Delete booking</button>

@@ -41,24 +41,30 @@
             </p>
             <div class="actions">
                 <a class="button button--secondary" href="{{ route('reports.edit', $report) }}">Edit report</a>
-                <form method="POST" action="{{ route('reports.regenerate', $report) }}">
+                <form method="POST" action="{{ route('reports.regenerate', $report) }}"
+                      data-confirm-title="Refresh this report?"
+                      data-confirm="The results are rebuilt from the latest booking and attendance records and replace the figures saved now."
+                      data-confirm-detail="{{ $report->name }}"
+                      data-confirm-button="Refresh data"
+                      data-confirm-cancel="Not now"
+                      data-confirm-tone="primary">
                     @csrf
                     @method('PATCH')
                     <button class="button button--secondary" type="submit">Refresh data</button>
+                </form>
+                <form method="POST" action="{{ route('reports.destroy', $report) }}"
+                      data-confirm-title="Delete this report?"
+                      data-confirm="The saved report and its results are deleted permanently. The bookings themselves are not affected."
+                      data-confirm-detail="{{ $report->name }}"
+                      data-confirm-button="Delete report"
+                      data-confirm-cancel="Keep report">
+                    @csrf
+                    @method('DELETE')
+                    <button class="button button--danger" type="submit">Delete report</button>
                 </form>
             </div>
         </div>
 
         @include('reports._results', ['snapshot' => $report->results, 'rows' => $rows, 'preview' => false])
-
-        <details class="panel report-delete">
-            <summary>Delete report</summary>
-            <form method="POST" action="{{ route('reports.destroy', $report) }}">
-                @csrf
-                @method('DELETE')
-                <p>Delete this saved report and its generated results?</p>
-                <button class="button button--danger" type="submit">Confirm deletion</button>
-            </form>
-        </details>
     </div>
 @endsection

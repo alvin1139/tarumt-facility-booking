@@ -426,30 +426,6 @@
     white-space: nowrap;
 }
 
-.report-delete {
-    border-color: #ead4da;
-}
-
-.report-delete summary {
-    width: fit-content;
-    color: var(--danger);
-    font-weight: 700;
-    cursor: pointer;
-}
-
-.report-delete form {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: .75rem 1rem;
-    margin-top: .7rem;
-}
-
-.report-delete form p {
-    color: var(--muted);
-}
-
 .reports-page .pagination {
     margin-top: .7rem;
 }

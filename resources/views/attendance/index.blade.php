@@ -57,7 +57,12 @@
                         <h2 id="attendance-missed-title">Missed bookings</h2>
                         <p>The system checks for bookings that have passed their check-in deadline without an active check-in. Staff can also run the check now.</p>
                     </div>
-                    <form method="POST" action="{{ route('attendance.process-missed') }}">
+                    <form method="POST" action="{{ route('attendance.process-missed') }}"
+                          data-confirm-title="Check for missed bookings now?"
+                          data-confirm="Bookings whose check-in period has ended without a check-in are marked No-show, and their remaining time is released."
+                          data-confirm-button="Process missed bookings"
+                          data-confirm-cancel="Not now"
+                          data-confirm-tone="primary">
                         @csrf
                         <button class="button button--secondary" type="submit">Process missed bookings</button>
                     </form>

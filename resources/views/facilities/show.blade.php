@@ -36,7 +36,11 @@
                 @can('manage-facilities')
                     <a class="button button--secondary" href="{{ route('facilities.edit', $facility) }}">Edit facility</a>
                     <form method="POST" action="{{ route('facilities.destroy', $facility) }}"
-                          onsubmit="return confirm('Remove this facility from the active list?');">
+                          data-confirm-title="Delete this facility?"
+                          data-confirm="Members can no longer find or book it. A facility that still has confirmed bookings cannot be deleted."
+                          data-confirm-detail="{{ $facility->name }} · {{ $facility->location }}"
+                          data-confirm-button="Delete facility"
+                          data-confirm-cancel="Keep facility">
                         @csrf
                         @method('DELETE')
                         <button class="button button--danger" type="submit">Delete facility</button>
@@ -83,7 +87,11 @@
                                 </div>
                             </form>
                             <form method="POST" action="{{ route('openingSchedules.destroy', [$facility, $schedule]) }}"
-                                  onsubmit="return confirm('Remove these opening hours?');">
+                                  data-confirm-title="Delete these opening hours?"
+                                  data-confirm="Members can no longer book the facility during these hours. The change is refused if it affects confirmed bookings."
+                                  data-confirm-detail="{{ $daysOfWeek[$schedule->day_of_week] }} · {{ substr((string) $schedule->opens_at, 0, 5) }} to {{ substr((string) $schedule->closes_at, 0, 5) }}"
+                                  data-confirm-button="Delete opening hours"
+                                  data-confirm-cancel="Keep opening hours">
                                 @csrf
                                 @method('DELETE')
                                 <button class="button button--danger" type="submit">Delete opening hours</button>
@@ -138,7 +146,11 @@
                                 </div>
                             </form>
                             <form method="POST" action="{{ route('unavailablePeriods.destroy', [$facility, $period]) }}"
-                                  onsubmit="return confirm('Remove this temporary closure?');">
+                                  data-confirm-title="Delete this closure?"
+                                  data-confirm="Members can book this period again, within opening hours. Bookings that were cancelled for this closure stay cancelled."
+                                  data-confirm-detail="{{ $period->reason }} · {{ $period->starts_at->copy()->setTimezone('Asia/Kuala_Lumpur')->format('j M Y, H:i') }} to {{ $period->ends_at->copy()->setTimezone('Asia/Kuala_Lumpur')->format('j M Y, H:i') }}"
+                                  data-confirm-button="Delete closure"
+                                  data-confirm-cancel="Keep closure">
                                 @csrf
                                 @method('DELETE')
                                 <button class="button button--danger" type="submit">Delete closure</button>
