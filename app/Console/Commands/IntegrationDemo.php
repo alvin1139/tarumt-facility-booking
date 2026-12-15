@@ -11,6 +11,7 @@ use App\Http\Responses\XmlMessage;
 use App\Models\BookingReport;
 use App\Models\Facility;
 use App\Services\Facilities\FacilityAvailabilityFacade;
+use App\Services\ServiceToken;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use Illuminate\Console\Attributes\Description;
@@ -36,10 +37,10 @@ class IntegrationDemo extends Command
     {
         $facilityId = Facility::query()->orderBy('id')->value('id');
         $reportId = BookingReport::query()->latest('id')->value('id');
-        $facilityToken = config('services.facility.token');
-        $bookingToken = config('services.booking.token');
-        $attendanceToken = config('services.attendance.reports_token');
-        $reportToken = config('services.reports.token');
+        $facilitySecret = config('services.facility.token');
+        $bookingSecret = config('services.booking.token');
+        $attendanceSecret = config('services.attendance.reports_token');
+        $reportSecret = config('services.reports.token');
         $today = CarbonImmutable::today(FacilityAvailabilityFacade::TIMEZONE);
         $startsAt = $today->addDay()->setHour(10);
 
@@ -48,27 +49,29 @@ class IntegrationDemo extends Command
                 'facilityId' => $facilityId,
                 'startsAt' => $startsAt->toIso8601String(),
                 'endsAt' => $startsAt->addHour()->toIso8601String(),
-            ], token: $facilityToken, skip: match (true) {
+            ], secret: $facilitySecret, service: 'api.facilities.availability', skip: match (true) {
                 $facilityId === null => 'Add a facility first.',
-                ! $facilityToken => 'Configure the Facility API token.',
+                ! $facilitySecret => 'Configure the Facility API token.',
                 default => null,
             }),
             $this->check('/api/v1/bookings/confirmed-slots', [
                 'facilityId' => $facilityId,
-            ], token: $bookingToken, skip: match (true) {
+            ], secret: $bookingSecret, service: 'api.bookings.confirmed-slots', skip: match (true) {
                 $facilityId === null => 'Add a facility first.',
-                ! $bookingToken => 'Configure the Booking API token.',
+                ! $bookingSecret => 'Configure the Booking API token.',
                 default => null,
             }),
             $this->check('/api/v1/attendance/records', [
                 'from' => $today->subDays(6)->toDateString(),
                 'to' => $today->toDateString(),
-            ], token: $attendanceToken, skip: $attendanceToken ? null : 'Configure the Attendance API token.'),
+            ], secret: $attendanceSecret, service: 'api.attendance.records',
+                skip: $attendanceSecret ? null : 'Configure the Attendance API token.'),
             $this->check('/api/v1/reports/'.($reportId ?? '{report}'), [],
-                token: $reportToken,
+                secret: $reportSecret,
+                service: 'api.reports.show',
                 skip: match (true) {
                     $reportId === null => 'Save a booking report first.',
-                    ! $reportToken => 'Configure the Reports API token.',
+                    ! $reportSecret => 'Configure the Reports API token.',
                     default => null,
                 }),
         ];
@@ -90,10 +93,12 @@ class IntegrationDemo extends Command
     }
 
     /**
+     * Calls one web service with a short-lived token made from its secret for that service (its route name).
+     *
      * @param  array<string, int|string|null>  $query
      * @return array{string, string, string, string, string}
      */
-    private function check(string $path, array $query, ?string $token = null, ?string $skip = null): array
+    private function check(string $path, array $query, mixed $secret, string $service, ?string $skip = null): array
     {
         $endpoint = 'GET '.$path;
         if ($skip !== null) {
@@ -103,6 +108,7 @@ class IntegrationDemo extends Command
         $requestId = (string) Str::uuid();
         $client = Http::accept(XmlMessage::CONTENT_TYPE)->withoutRedirecting()
             ->withOptions(['proxy' => ''])->connectTimeout(2)->timeout(5);
+        $token = ServiceToken::issue($secret, $service);
         if ($token !== null) {
             $client->withToken($token);
         }

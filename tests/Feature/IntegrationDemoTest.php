@@ -44,17 +44,18 @@ class IntegrationDemoTest extends TestCase
             'services.reports.token' => 'private-reports-token',
         ]);
 
+        // Each path, with the secret and the web service (route name) its short-lived token must be made for.
         $paths = [
-            '/api/v1/facilities/availability' => ['Bearer private-facility-token'],
-            '/api/v1/bookings/confirmed-slots' => ['Bearer private-booking-token'],
-            '/api/v1/attendance/records' => ['Bearer private-attendance-token'],
-            '/api/v1/reports/'.$report->id => ['Bearer private-reports-token'],
+            '/api/v1/facilities/availability' => ['private-facility-token', 'api.facilities.availability'],
+            '/api/v1/bookings/confirmed-slots' => ['private-booking-token', 'api.bookings.confirmed-slots'],
+            '/api/v1/attendance/records' => ['private-attendance-token', 'api.attendance.records'],
+            '/api/v1/reports/'.$report->id => ['private-reports-token', 'api.reports.show'],
         ];
         Http::preventStrayRequests();
         Http::fake(collect($paths)->mapWithKeys(fn (array $auth, string $path) => [
             'http://127.0.0.1:8001'.$path.'?*' => function (Request $request) use ($auth, $timestamp) {
                 $this->assertSame('GET', $request->method());
-                $this->assertSame($auth, $request->header('Authorization'));
+                $this->assertTrue(self::sentServiceToken($request, ...$auth));
                 $this->assertSame(['application/xml'], $request->header('Accept'));
                 parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 

@@ -10,6 +10,7 @@ namespace App\Services\Attendance;
 use App\Http\Responses\XmlMessage;
 use App\Models\Booking;
 use App\Services\Bookings\BookingService;
+use App\Services\ServiceToken;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
@@ -38,7 +39,7 @@ final class BookingStatusClient
             return $this->attendance->recordMissed($booking);
         }
 
-        return $this->post($url, $booking, 'no-show', [
+        return $this->post($url, 'api.bookings.no-show', $booking, 'no-show', [
             'data.status' => ['required', 'in:no_show'],
             'data.noShowAt' => ['required', 'date_format:'.self::TIME_FORMAT],
         ]);
@@ -52,21 +53,25 @@ final class BookingStatusClient
             return $this->bookings->complete($booking);
         }
 
-        return $this->post($url, $booking, 'completion', [
+        return $this->post($url, 'api.bookings.completed', $booking, 'completion', [
             'data.status' => ['required', 'in:completed'],
             'data.completedAt' => ['required', 'date_format:'.self::TIME_FORMAT],
         ]);
     }
 
-    /** @param array<string, list<string>> $dataRules */
-    private function post(mixed $url, Booking $booking, string $service, array $dataRules): bool
+    /**
+     * Posts to the Booking web service named $routeName, with a short-lived token for that service.
+     *
+     * @param  array<string, list<string>>  $dataRules
+     */
+    private function post(mixed $url, string $routeName, Booking $booking, string $service, array $dataRules): bool
     {
-        $token = config('services.booking.attendance_token');
+        $token = ServiceToken::issue(config('services.booking.attendance_token'), $routeName);
         $scheme = is_string($url) ? parse_url($url, PHP_URL_SCHEME) : null;
         if (! is_string($url) || ! filter_var($url, FILTER_VALIDATE_URL)
             || ! in_array($scheme, ['http', 'https'], true)
             || ($scheme !== 'https' && ! app()->environment('local', 'testing'))
-            || ! is_string($token) || $token === '') {
+            || $token === null) {
             throw new RuntimeException("The Booking {$service} service is not configured.");
         }
 

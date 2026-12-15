@@ -7,7 +7,9 @@
 
 namespace Tests;
 
+use App\Enums\ServiceTokenStatus;
 use App\Http\Responses\XmlMessage;
+use App\Services\ServiceToken;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\Client\Request as ClientRequest;
@@ -100,5 +102,23 @@ abstract class TestCase extends BaseTestCase
     protected static function sentXml(ClientRequest $request): array
     {
         return XmlMessage::readRequest($request->body()) ?? [];
+    }
+
+    /**
+     * A short-lived token for calling a module web service, as another module makes it: signed with the secret
+     * configured under $secretConfigKey, for the web service named $service (its route name).
+     */
+    protected function serviceToken(string $secretConfigKey, string $service): string
+    {
+        return (string) ServiceToken::issue(config($secretConfigKey), $service);
+    }
+
+    /** Whether a module sent a valid short-lived token for $service made with $secret, and not the secret itself. */
+    protected static function sentServiceToken(ClientRequest $request, string $secret, string $service): bool
+    {
+        $header = $request->header('Authorization')[0] ?? '';
+
+        return str_starts_with($header, 'Bearer ') && ! str_contains($header, $secret)
+            && ServiceToken::check(substr($header, 7), $secret, $service) === ServiceTokenStatus::Valid;
     }
 }

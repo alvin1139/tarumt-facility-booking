@@ -35,13 +35,13 @@ Run these commands in PowerShell inside the project folder.
    php artisan key:generate
    ```
 
-3. In `.env`, give each of the five tokens a random value: `BOOKING_SERVICE_TOKEN`, `BOOKING_ATTENDANCE_TOKEN`, `ATTENDANCE_REPORTS_TOKEN`, `BOOKING_REPORTS_TOKEN` and `FACILITY_SERVICE_TOKEN`. Run this once for each token and paste the result:
+3. In `.env`, give each of the five token secrets a random value: `BOOKING_SERVICE_TOKEN`, `BOOKING_ATTENDANCE_TOKEN`, `ATTENDANCE_REPORTS_TOKEN`, `BOOKING_REPORTS_TOKEN` and `FACILITY_SERVICE_TOKEN`. Run this once for each secret and paste the result:
 
    ```powershell
    php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
    ```
 
-   A module's API refuses every call (HTTP 401) while its token is empty.
+   The modules never send these secrets: they sign tokens with them that expire after 5 minutes (see [Service tokens](#service-tokens)). A module's API refuses every call (HTTP 401) while its secret is empty.
 
 4. In `.env`, set `DB_USERNAME` and `DB_PASSWORD` to your MySQL account. XAMPP's default is `root` with no password.
 
@@ -75,17 +75,17 @@ Keep the three windows open while you use the system, and close them to stop it.
 
 ## Web services
 
-The modules exchange XML. A `GET` sends its fields in the query string, and a `POST` sends an XML `<request>` document (`Content-Type: application/xml`). Every answer is an XML `<response>` document. Every service needs a bearer token, and every request and response carries `requestId`, `timestamp` and `status`.
+The modules exchange XML. A `GET` sends its fields in the query string, and a `POST` sends an XML `<request>` document (`Content-Type: application/xml`). Every answer is an XML `<response>` document. Every service needs a bearer token that expires (see [Service tokens](#service-tokens)), and every request and response carries `requestId`, `timestamp` and `status`.
 
-| Service | Provided by | Called by | Token in `.env` |
-|---|---|---|---|
-| `GET /api/v1/facilities/availability` | Facility | Booking | `FACILITY_SERVICE_TOKEN` |
-| `GET /api/v1/bookings/confirmed-slots` | Booking | Facility | `BOOKING_SERVICE_TOKEN` |
-| `POST /api/v1/bookings/closure-cancellations` | Booking | Facility | `BOOKING_SERVICE_TOKEN` |
-| `POST /api/v1/bookings/no-show` | Booking | Attendance | `BOOKING_ATTENDANCE_TOKEN` |
-| `POST /api/v1/bookings/completed` | Booking | Attendance | `BOOKING_ATTENDANCE_TOKEN` |
-| `GET /api/v1/attendance/records` | Attendance | Reports | `ATTENDANCE_REPORTS_TOKEN` |
-| `GET /api/v1/reports/{report}` | Reports | Other systems | `BOOKING_REPORTS_TOKEN` |
+| Service | Provided by | Called by | Secret in `.env` | Token made for |
+|---|---|---|---|---|
+| `GET /api/v1/facilities/availability` | Facility | Booking | `FACILITY_SERVICE_TOKEN` | `api.facilities.availability` |
+| `GET /api/v1/bookings/confirmed-slots` | Booking | Facility | `BOOKING_SERVICE_TOKEN` | `api.bookings.confirmed-slots` |
+| `POST /api/v1/bookings/closure-cancellations` | Booking | Facility | `BOOKING_SERVICE_TOKEN` | `api.bookings.closure-cancellations` |
+| `POST /api/v1/bookings/no-show` | Booking | Attendance | `BOOKING_ATTENDANCE_TOKEN` | `api.bookings.no-show` |
+| `POST /api/v1/bookings/completed` | Booking | Attendance | `BOOKING_ATTENDANCE_TOKEN` | `api.bookings.completed` |
+| `GET /api/v1/attendance/records` | Attendance | Reports | `ATTENDANCE_REPORTS_TOKEN` | `api.attendance.records` |
+| `GET /api/v1/reports/{report}` | Reports | Other systems | `BOOKING_REPORTS_TOKEN` | `api.reports.show` |
 
 An answer looks like this. A field that is not text names its type (`integer`, `float`, `boolean` or `list`), and an empty field is written as `nil="true"`:
 
@@ -110,6 +110,27 @@ An answer looks like this. A field that is not text names its type (`integer`, `
 `app/Http/Responses/XmlMessage.php` writes these documents with XMLWriter and reads them with SimpleXML. A request body with a `<!DOCTYPE>` declaration, more than 64 KB or broken XML is refused.
 
 While the system is running, `php artisan integration:demo` calls the four read-only services on the module API server (port 8001) and shows each response's `requestId`, `status` and `timestamp`. Add `--xml` to also print the XML document each service answered with.
+
+### Service tokens
+
+A module never sends the secret in `.env`. For every call it makes a new token from the secret, in this form:
+
+```text
+v1.<expiry>.<signature>
+```
+
+- `<expiry>` is the Unix time at which the token stops working: `SERVICE_TOKEN_LIFETIME` seconds (300 by default, so 5 minutes) after it was made.
+- `<signature>` is the HMAC-SHA256 of `v1|<service>|<expiry>`, keyed with the secret and written in lowercase hex. `<service>` is the name in the table's last column.
+
+A service accepts a token only for itself and only until the token expires, so a token copied from a request stops working within minutes and cannot be used on another service. An expired token gets HTTP 401 with the message `The service token has expired.`, and any other wrong token gets `Authentication is required.` The clocks of the calling and the providing module may differ by at most 30 seconds.
+
+To call a service by hand, for example from Postman, make a token in `php artisan tinker` and send it as `Authorization: Bearer <token>` within 5 minutes:
+
+```php
+App\Services\ServiceToken::issue(config('services.reports.token'), 'api.reports.show')
+```
+
+For another service, use its name from the table and the config key of its secret in `config/services.php`.
 
 ## Tests
 

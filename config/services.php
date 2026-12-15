@@ -28,6 +28,9 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // How long a module web service token stays valid, in seconds (see App\Services\ServiceToken).
+    'token_lifetime_seconds' => (int) env('SERVICE_TOKEN_LIFETIME', 300),
+
     'booking' => [
         'confirmed_slots_url' => env('BOOKING_CONFIRMED_SLOTS_URL'),
         'token' => env('BOOKING_SERVICE_TOKEN'),

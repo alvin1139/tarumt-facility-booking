@@ -17,26 +17,27 @@ class WebServiceEnvelopeTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** @return array<string, array{string, string, string}> */
+    /** @return array<string, array{string, string, string, string}> */
     public static function services(): array
     {
         return [
-            'facility availability' => ['GET', '/api/v1/facilities/availability', 'services.facility.token'],
-            'booking confirmed slots' => ['GET', '/api/v1/bookings/confirmed-slots', 'services.booking.token'],
-            'booking no-show' => ['POST', '/api/v1/bookings/no-show', 'services.booking.attendance_token'],
-            'booking completed' => ['POST', '/api/v1/bookings/completed', 'services.booking.attendance_token'],
-            'booking closure cancellations' => ['POST', '/api/v1/bookings/closure-cancellations', 'services.booking.token'],
-            'attendance records' => ['GET', '/api/v1/attendance/records', 'services.attendance.reports_token'],
-            'saved report' => ['GET', '/api/v1/reports/1', 'services.reports.token'],
+            'facility availability' => ['GET', '/api/v1/facilities/availability', 'services.facility.token', 'api.facilities.availability'],
+            'booking confirmed slots' => ['GET', '/api/v1/bookings/confirmed-slots', 'services.booking.token', 'api.bookings.confirmed-slots'],
+            'booking no-show' => ['POST', '/api/v1/bookings/no-show', 'services.booking.attendance_token', 'api.bookings.no-show'],
+            'booking completed' => ['POST', '/api/v1/bookings/completed', 'services.booking.attendance_token', 'api.bookings.completed'],
+            'booking closure cancellations' => ['POST', '/api/v1/bookings/closure-cancellations', 'services.booking.token', 'api.bookings.closure-cancellations'],
+            'attendance records' => ['GET', '/api/v1/attendance/records', 'services.attendance.reports_token', 'api.attendance.records'],
+            'saved report' => ['GET', '/api/v1/reports/1', 'services.reports.token', 'api.reports.show'],
         ];
     }
 
     #[DataProvider('services')]
-    public function test_every_service_refuses_callers_without_its_token(string $method, string $uri, string $tokenKey): void
+    public function test_every_service_accepts_only_an_unexpired_token_made_for_it(string $method, string $uri, string $tokenKey, string $service): void
     {
         config([$tokenKey => 'the-right-token']);
 
-        foreach ([null, 'a-wrong-token'] as $token) {
+        // Sending the secret itself is refused like any wrong token: callers send a short-lived token made with it.
+        foreach ([null, 'a-wrong-token', 'the-right-token'] as $token) {
             $response = $this->callService($method, $uri, ['requestId' => 'caller-1'], $token)
                 ->assertUnauthorized()
                 ->assertHeader('Content-Type', 'application/xml; charset=UTF-8')
@@ -47,7 +48,18 @@ class WebServiceEnvelopeTest extends TestCase
             $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
         }
 
-        // A service whose token was never configured refuses everyone, including an empty bearer token.
+        // A token made for this web service passes until its lifetime is over.
+        config(['services.token_lifetime_seconds' => 300]);
+        $this->freezeSecond();
+        $token = $this->serviceToken($tokenKey, $service);
+        $this->assertNotSame(401, $this->callService($method, $uri, ['requestId' => 'caller-3'], $token)->status());
+        $this->travel(300)->seconds();
+        $this->callService($method, $uri, ['requestId' => 'caller-4'], $token)
+            ->assertUnauthorized()
+            ->assertXmlPath('status', 'F')
+            ->assertXmlPath('message', 'The service token has expired.');
+
+        // A service whose secret was never configured refuses everyone, including an empty bearer token.
         config([$tokenKey => '']);
         $this->callService($method, $uri, ['requestId' => 'caller-2'], '')->assertUnauthorized();
     }
@@ -55,14 +67,15 @@ class WebServiceEnvelopeTest extends TestCase
     public function test_failures_echo_a_valid_request_id_but_never_reflect_other_input(): void
     {
         config(['services.reports.token' => 'reports-token']);
+        $token = $this->serviceToken('services.reports.token', 'api.reports.show');
 
-        $this->callService('GET', '/api/v1/reports/999', ['requestId' => 'report-check-7'], 'reports-token')
+        $this->callService('GET', '/api/v1/reports/999', ['requestId' => 'report-check-7'], $token)
             ->assertNotFound()
             ->assertXmlPath('status', 'F')
             ->assertXmlPath('requestId', 'report-check-7')
             ->assertXmlPath('message', 'Booking report not found.');
 
-        $this->callService('GET', '/api/v1/reports/999', ['requestId' => '<script>alert(1)</script>'], 'reports-token')
+        $this->callService('GET', '/api/v1/reports/999', ['requestId' => '<script>alert(1)</script>'], $token)
             ->assertUnprocessable()
             ->assertXmlPath('status', 'F')
             ->assertXmlPath('requestId', null)
@@ -97,7 +110,8 @@ class WebServiceEnvelopeTest extends TestCase
         config(['services.booking.attendance_token' => 'attendance-token']);
         $uri = '/api/v1/bookings/no-show';
 
-        $this->withToken('attendance-token')->postJson($uri, ['bookingId' => 1, 'requestId' => 'json-1'])
+        $this->withToken($this->serviceToken('services.booking.attendance_token', 'api.bookings.no-show'))
+            ->postJson($uri, ['bookingId' => 1, 'requestId' => 'json-1'])
             ->assertStatus(415)
             ->assertXmlPath('status', 'F')
             ->assertXmlPath('message', 'Send the request body as XML (Content-Type: application/xml).');

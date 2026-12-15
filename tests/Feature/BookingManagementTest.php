@@ -216,7 +216,7 @@ class BookingManagementTest extends TestCase
         $this->getXml($url)->assertUnauthorized()->assertXmlPath('status', 'F')->assertXmlMissing('data');
         $this->withToken('incorrect-token')->getXml($url)->assertUnauthorized()->assertXmlMissing('data');
 
-        $this->withToken('test-booking-slots-token');
+        $this->withToken($this->serviceToken('services.booking.token', 'api.bookings.confirmed-slots'));
         $this->getXml(route('api.bookings.confirmed-slots', ['facilityId' => $facility->id]))
             ->assertUnprocessable()->assertXmlPath('status', 'F')->assertXmlHas('timestamp', 'errors');
         $this->getXml($url)
@@ -356,18 +356,18 @@ class BookingManagementTest extends TestCase
         ]);
         $url = route('api.bookings.no-show');
         $payload = ['bookingId' => $booking->id, 'requestId' => 'attendance-1'];
-        $headers = ['Authorization' => 'Bearer test-attendance-key'];
+        $headers = fn (): array => ['Authorization' => 'Bearer '.$this->serviceToken('services.booking.attendance_token', 'api.bookings.no-show')];
         $this->postXml($url, $payload)->assertUnauthorized()->assertXmlHas('status', 'timestamp');
-        $this->postXml($url, $payload, $headers)->assertUnprocessable();
+        $this->postXml($url, $payload, $headers())->assertUnprocessable();
 
         $this->travel(135)->minutes();
-        $this->postXml($url, $payload, $headers)->assertOk()
+        $this->postXml($url, $payload, $headers())->assertOk()
             ->assertXmlPath('data.bookingId', $booking->id)
             ->assertXmlPath('data.status', 'no_show')
             ->assertXmlPath('data.processed', true);
         $markedAt = $booking->fresh()->no_show_at->toIso8601String();
         $this->travel(5)->minutes();
-        $this->postXml($url, $payload, $headers)->assertOk()
+        $this->postXml($url, $payload, $headers())->assertOk()
             ->assertXmlPath('data.noShowAt', $markedAt)
             ->assertXmlPath('data.processed', false);
     }
@@ -382,21 +382,21 @@ class BookingManagementTest extends TestCase
         ]);
         $url = route('api.bookings.completed');
         $payload = ['bookingId' => $booking->id, 'requestId' => 'attendance-2'];
-        $headers = ['Authorization' => 'Bearer test-attendance-key'];
+        $headers = fn (): array => ['Authorization' => 'Bearer '.$this->serviceToken('services.booking.attendance_token', 'api.bookings.completed')];
         $this->postXml($url, $payload)->assertUnauthorized();
-        $this->postXml($url, $payload, $headers)->assertConflict()
+        $this->postXml($url, $payload, $headers())->assertConflict()
             ->assertXmlPath('requestId', 'attendance-2')
             ->assertXmlPath('message', 'A booking cannot be completed before it starts.');
 
         $this->travelTo(CarbonImmutable::parse('2030-01-07 10:30', 'Asia/Kuala_Lumpur'));
-        $this->postXml($url, $payload, $headers)->assertOk()
+        $this->postXml($url, $payload, $headers())->assertOk()
             ->assertXmlPath('status', 'S')
             ->assertXmlPath('requestId', 'attendance-2')
             ->assertXmlPath('data.status', 'completed')
             ->assertXmlPath('data.processed', true);
         $completedAt = $booking->fresh()->completed_at->toIso8601String();
         $this->travel(5)->minutes();
-        $this->postXml($url, $payload, $headers)->assertOk()
+        $this->postXml($url, $payload, $headers())->assertOk()
             ->assertXmlPath('data.completedAt', $completedAt)
             ->assertXmlPath('data.processed', false);
 
@@ -408,9 +408,9 @@ class BookingManagementTest extends TestCase
         $this->assertSame(2, Booking::query()->where('facility_id', $facility->id)->count());
 
         $cancelled = Booking::factory()->create(['status' => BookingStatus::Cancelled]);
-        $this->postXml($url, ['bookingId' => $cancelled->id, 'requestId' => 'attendance-3'], $headers)->assertConflict()
+        $this->postXml($url, ['bookingId' => $cancelled->id, 'requestId' => 'attendance-3'], $headers())->assertConflict()
             ->assertXmlPath('message', 'Only a confirmed booking can be completed.');
-        $this->postXml($url, ['bookingId' => 999999, 'requestId' => 'attendance-4'], $headers)->assertNotFound();
+        $this->postXml($url, ['bookingId' => 999999, 'requestId' => 'attendance-4'], $headers())->assertNotFound();
     }
 
     public function test_facility_can_cancel_the_bookings_that_overlap_an_emergency_closure_all_or_none(): void
@@ -427,11 +427,11 @@ class BookingManagementTest extends TestCase
             'facilityId' => $facility->id, 'startsAt' => '2030-01-07T09:30:00+08:00', 'endsAt' => '2030-01-07T12:00:00+08:00',
             'reason' => 'Burst water pipe', 'requestId' => 'facility-9',
         ];
-        $headers = ['Authorization' => 'Bearer facility-key'];
+        $headers = fn (): array => ['Authorization' => 'Bearer '.$this->serviceToken('services.booking.token', 'api.bookings.closure-cancellations')];
 
         $this->postXml($url, $payload)->assertUnauthorized();
-        $this->postXml($url, ['reason' => '   '] + $payload, $headers)->assertUnprocessable()->assertXmlHas('errors.reason');
-        $this->postXml($url, $payload, $headers)->assertOk()
+        $this->postXml($url, ['reason' => '   '] + $payload, $headers())->assertUnprocessable()->assertXmlHas('errors.reason');
+        $this->postXml($url, $payload, $headers())->assertOk()
             ->assertXmlPath('requestId', 'facility-9')
             ->assertXmlPath('data.facilityId', $facility->id)
             ->assertXmlPath('data.cancelled', [['bookingId' => $overlapping->id, 'bookingReference' => '111111']]);
@@ -443,7 +443,7 @@ class BookingManagementTest extends TestCase
 
         $this->travelTo(CarbonImmutable::parse('2030-01-07 12:05', 'Asia/Kuala_Lumpur'));
         $next = Booking::factory()->for($facility)->create(['starts_at' => '2030-01-07 14:00', 'ends_at' => '2030-01-07 15:00']);
-        $this->postXml($url, ['startsAt' => '2030-01-07T12:30:00+08:00', 'endsAt' => '2030-01-07T15:00:00+08:00'] + $payload, $headers)
+        $this->postXml($url, ['startsAt' => '2030-01-07T12:30:00+08:00', 'endsAt' => '2030-01-07T15:00:00+08:00'] + $payload, $headers())
             ->assertConflict()
             ->assertXmlPath('requestId', 'facility-9');
         $this->assertSame(BookingStatus::Confirmed, $touching->fresh()->status);

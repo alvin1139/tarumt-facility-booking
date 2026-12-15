@@ -266,7 +266,7 @@ class BookingReportsTest extends TestCase
         $pathWithRequestId = route('api.reports.show', ['report' => $report, 'requestId' => 'check-report-1']);
 
         $this->getXml($pathWithRequestId)->assertUnauthorized()->assertXmlPath('status', 'F');
-        $this->withToken('local-test-report-token')->getXml($path)->assertUnprocessable()->assertXmlPath('status', 'F');
+        $this->withToken($this->serviceToken('services.reports.token', 'api.reports.show'))->getXml($path)->assertUnprocessable()->assertXmlPath('status', 'F');
         $this->getXml($pathWithRequestId)->assertOk()
             ->assertXmlHas('timestamp', 'data.generatedAt', 'data.filters', 'data.results')
             ->assertXmlPath('status', 'S')
@@ -323,7 +323,7 @@ class BookingReportsTest extends TestCase
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 
             return str_starts_with($request->url(), $service.'?')
-                && $request->hasHeader('Authorization', 'Bearer local-test-attendance-token')
+                && self::sentServiceToken($request, 'local-test-attendance-token', 'api.attendance.records')
                 && $query['facilityId'] === (string) $facility->id
                 && $query['from'] === '2026-11-25'
                 && $query['to'] === '2026-11-25';

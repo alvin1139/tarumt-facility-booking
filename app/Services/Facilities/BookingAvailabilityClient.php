@@ -11,6 +11,7 @@ use App\Http\Responses\XmlMessage;
 use App\Models\Facility;
 use App\Services\Bookings\BookingService;
 use App\Services\Bookings\ConfirmedBookingSlots;
+use App\Services\ServiceToken;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -52,7 +53,7 @@ class BookingAvailabilityClient
 
         $requestId = (string) Str::uuid();
         try {
-            $response = $this->client($url, self::CHECK_FAILED)->get($url, [
+            $response = $this->client($url, 'api.bookings.confirmed-slots', self::CHECK_FAILED)->get($url, [
                 'facilityId' => $facility->id,
                 'requestId' => $requestId,
             ]);
@@ -124,7 +125,8 @@ class BookingAvailabilityClient
             'requestId' => $requestId,
         ]);
         try {
-            $response = $this->client($url, self::CANCEL_FAILED)->withBody($body, XmlMessage::CONTENT_TYPE)->post($url);
+            $response = $this->client($url, 'api.bookings.closure-cancellations', self::CANCEL_FAILED)
+                ->withBody($body, XmlMessage::CONTENT_TYPE)->post($url);
         } catch (ConnectionException) {
             throw $this->unavailable(self::CANCEL_FAILED);
         }
@@ -150,8 +152,11 @@ class BookingAvailabilityClient
         return count($result['data']['cancelled']);
     }
 
-    /** A request to the Booking API, refused unless the URL is http(s), and https outside local development. */
-    private function client(mixed $url, string $failure): PendingRequest
+    /**
+     * A request to the Booking web service named $service (its route name), with a short-lived token for that service.
+     * Refused unless the URL is http(s), and https outside local development.
+     */
+    private function client(mixed $url, string $service, string $failure): PendingRequest
     {
         if (! is_string($url) || ! filter_var($url, FILTER_VALIDATE_URL)
             || ! in_array(parse_url($url, PHP_URL_SCHEME), ['http', 'https'], true)
@@ -160,9 +165,9 @@ class BookingAvailabilityClient
         }
 
         $request = Http::accept(XmlMessage::CONTENT_TYPE)->connectTimeout(2)->timeout(4)->withoutRedirecting();
-        $token = config('services.booking.token');
-        if (filled($token)) {
-            $request->withToken((string) $token);
+        $token = ServiceToken::issue(config('services.booking.token'), $service);
+        if ($token !== null) {
+            $request->withToken($token);
         }
 
         return $request;

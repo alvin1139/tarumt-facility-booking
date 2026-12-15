@@ -11,6 +11,7 @@ use App\Enums\AttendanceStatus;
 use App\Http\Responses\XmlMessage;
 use App\Models\Booking;
 use App\Services\Facilities\FacilityAvailabilityFacade;
+use App\Services\ServiceToken;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Client\ConnectionException;
@@ -43,16 +44,16 @@ final class ReportAttendanceClient
             return $this->localAttendance($bookings);
         }
 
-        $token = config('services.attendance.reports_token');
+        $secret = config('services.attendance.reports_token');
         $scheme = is_string($url) ? parse_url($url, PHP_URL_SCHEME) : null;
         if (! is_string($url) || ! filter_var($url, FILTER_VALIDATE_URL)
             || ! in_array($scheme, ['http', 'https'], true)
             || ($scheme !== 'https' && ! app()->environment('local', 'testing'))
-            || ! is_string($token) || $token === '') {
+            || ! is_string($secret) || $secret === '') {
             throw $this->unavailable();
         }
 
-        $client = Http::accept(XmlMessage::CONTENT_TYPE)->withToken($token)->connectTimeout(2)->timeout(4)->withoutRedirecting();
+        $client = Http::accept(XmlMessage::CONTENT_TYPE)->connectTimeout(2)->timeout(4)->withoutRedirecting();
         $bookingsById = $bookings->keyBy('id');
         $attendance = [];
         $seenBookingIds = [];
@@ -66,7 +67,7 @@ final class ReportAttendanceClient
             $page = 1;
             $total = null;
             do {
-                $data = $this->requestPage($client, $url, $query, $page);
+                $data = $this->requestPage($client, $url, $secret, $query, $page);
                 $total ??= $data['total'];
                 if ($data['total'] !== $total) {
                     throw $this->unavailable();
@@ -163,17 +164,21 @@ final class ReportAttendanceClient
     }
 
     /**
+     * One page of attendance records. Each page is asked for with a new short-lived token, so a long report never
+     * sends a token that has expired.
+     *
      * @param  array{from: string, to: string, facilityId?: int}  $query
      * @return array{total: int, hasMore: bool, records: list<array{
      *     bookingId: int, bookingReference: string, facilityId: int, bookingStartsAt: string, bookingEndsAt: string,
      *     status: string, checkInAt: ?string, checkOutAt: ?string, durationMinutes: ?int
      * }>}
      */
-    private function requestPage(PendingRequest $client, string $url, array $query, int $page): array
+    private function requestPage(PendingRequest $client, string $url, string $secret, array $query, int $page): array
     {
         $requestId = (string) Str::uuid();
         try {
-            $response = $client->get($url, $query + ['page' => $page, 'requestId' => $requestId]);
+            $response = $client->withToken((string) ServiceToken::issue($secret, 'api.attendance.records'))
+                ->get($url, $query + ['page' => $page, 'requestId' => $requestId]);
         } catch (ConnectionException) {
             throw $this->unavailable();
         }

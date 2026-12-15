@@ -326,7 +326,7 @@ class AttendanceManagementTest extends TestCase
         $url = route('api.attendance.records', $route + ['requestId' => 'attendance-report']);
         $this->getXml($url)->assertUnauthorized();
         $this->withToken('incorrect-token')->getXml($url)->assertUnauthorized();
-        $this->withToken('test-reports-token')->getXml(route('api.attendance.records', $route))->assertUnprocessable();
+        $this->withToken($this->serviceToken('services.attendance.reports_token', 'api.attendance.records'))->getXml(route('api.attendance.records', $route))->assertUnprocessable();
         $this->getXml($url)->assertOk()
             ->assertXmlPath('status', 'S')
             ->assertXmlPath('requestId', 'attendance-report')
@@ -366,7 +366,7 @@ class AttendanceManagementTest extends TestCase
         Http::assertSentCount(1);
         Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'POST'
             && $request->url() === $endpoint
-            && $request->hasHeader('Authorization', 'Bearer test-booking-token')
+            && self::sentServiceToken($request, 'test-booking-token', 'api.bookings.no-show')
             && $request->hasHeader('Content-Type', 'application/xml')
             && self::sentXml($request)['bookingId'] === $booking->id
             && Str::isUuid(self::sentXml($request)['requestId']));
@@ -443,7 +443,7 @@ class AttendanceManagementTest extends TestCase
         Http::assertSentCount(3);
         Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'POST'
             && $request->url() === $endpoint
-            && $request->hasHeader('Authorization', 'Bearer test-booking-token')
+            && self::sentServiceToken($request, 'test-booking-token', 'api.bookings.completed')
             && self::sentXml($request)['bookingId'] === $booking->id
             && Str::isUuid(self::sentXml($request)['requestId']));
     }

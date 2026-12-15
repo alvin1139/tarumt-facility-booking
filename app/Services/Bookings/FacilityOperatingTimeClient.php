@@ -10,6 +10,7 @@ namespace App\Services\Bookings;
 use App\Http\Responses\XmlMessage;
 use App\Models\Facility;
 use App\Services\Facilities\FacilityAvailabilityFacade;
+use App\Services\ServiceToken;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
@@ -40,9 +41,9 @@ final class FacilityOperatingTimeClient
         }
 
         $request = Http::accept(XmlMessage::CONTENT_TYPE)->connectTimeout(2)->timeout(4)->withoutRedirecting();
-        $token = config('services.facility.token');
-        if (filled($token)) {
-            $request->withToken((string) $token);
+        $token = ServiceToken::issue(config('services.facility.token'), 'api.facilities.availability');
+        if ($token !== null) {
+            $request->withToken($token);
         }
 
         $requestId = (string) Str::uuid();

@@ -343,7 +343,7 @@ class FacilityManagementTest extends TestCase
         $this->getXml($url)->assertUnauthorized()->assertXmlPath('status', 'F')->assertXmlMissing('data');
         $this->withToken('incorrect-token')->getXml($url)->assertUnauthorized()->assertXmlMissing('data');
 
-        $this->withToken('test-facility-token');
+        $this->withToken($this->serviceToken('services.facility.token', 'api.facilities.availability'));
         $this->getXml(route('api.facilities.availability', $parameters))
             ->assertUnprocessable()->assertXmlPath('status', 'F')->assertXmlHas('timestamp', 'errors.requestId');
         $this->getXml(route('api.facilities.availability', $parameters + ['requestId' => 'booking-check-1']))
@@ -432,7 +432,7 @@ class FacilityManagementTest extends TestCase
             ->assertSessionHas('status', 'Unavailable period added. 2 bookings were cancelled and their members can see the reason.');
         Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'POST'
             && $request->url() === $url
-            && $request->hasHeader('Authorization', 'Bearer facility-to-booking')
+            && self::sentServiceToken($request, 'facility-to-booking', 'api.bookings.closure-cancellations')
             && $request->hasHeader('Content-Type', 'application/xml')
             && self::sentXml($request) === [
                 'facilityId' => $facility->id,
