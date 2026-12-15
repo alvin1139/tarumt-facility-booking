@@ -38,10 +38,14 @@
 
 .booking-filter {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
     align-items: end;
     gap: .85rem 1.2rem;
     margin-bottom: 1.5rem;
+}
+
+.booking-filter-search {
+    grid-column: 1 / -1;
 }
 
 .booking-filter-actions a {
@@ -168,6 +172,62 @@
     margin: .2rem 0 0;
     color: #854415;
     font-size: .82rem;
+}
+
+.booking-list-member {
+    margin: .15rem 0 0;
+    color: var(--muted);
+    font-size: .82rem;
+}
+
+.booking-demo {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 1rem 1.5rem;
+    margin-bottom: 1.25rem;
+    border: 1px dashed #c58a19;
+    background: #fffaf0;
+}
+
+.booking-demo-badge {
+    display: inline-block;
+    padding: .15rem .55rem;
+    border-radius: 999px;
+    background: #fde9c4;
+    color: #7a4a06;
+    font-size: .72rem;
+    font-weight: 750;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+
+.booking-demo h2 {
+    margin-top: .45rem;
+    font-size: 1.1rem;
+}
+
+.booking-demo p {
+    margin-top: .3rem;
+    color: var(--muted);
+    font-size: .9rem;
+}
+
+.booking-demo-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .75rem;
+}
+
+.booking-demo-form .field {
+    min-width: 10rem;
+}
+
+.booking-demo .booking-demo-error {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--danger);
 }
 
 .booking-detail-wide {
@@ -378,6 +438,60 @@
     font-weight: 650;
 }
 
+.booking-identity {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 1.1rem 2rem;
+    margin-bottom: 1.25rem;
+}
+
+.booking-identity-label {
+    display: block;
+    color: var(--muted);
+    font-size: .76rem;
+    font-weight: 700;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+}
+
+.booking-identity-name {
+    display: block;
+    margin-top: .3rem;
+    color: var(--ink);
+    font-size: clamp(1.6rem, 3.4vw, 2.2rem);
+    font-weight: 750;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+
+.booking-identity-note {
+    display: block;
+    margin-top: .4rem;
+    color: var(--muted);
+    font-size: .88rem;
+}
+
+.booking-identity-code {
+    min-width: 15rem;
+    max-width: 21rem;
+    padding: 1rem 1.4rem;
+    border: 2px dashed #a9bfec;
+    border-radius: .9rem;
+    background: var(--accent-soft);
+    text-align: center;
+}
+
+.booking-identity-value {
+    display: block;
+    margin-top: .25rem;
+    padding-left: .16em;
+    color: var(--brand-dark);
+    font: 800 clamp(2.3rem, 5.5vw, 3rem)/1.05 Consolas, "Cascadia Mono", ui-monospace, monospace;
+    letter-spacing: .16em;
+    font-variant-numeric: tabular-nums;
+}
+
 .booking-form-footer {
     display: flex;
     flex-wrap: wrap;
@@ -395,6 +509,25 @@
 }
 
 @media (max-width: 48rem) {
+    .booking-filter {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .booking-filter-facility,
+    .booking-filter-actions {
+        grid-column: 1 / -1;
+    }
+
+    .booking-demo,
+    .booking-identity {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .booking-identity-code {
+        min-width: 0;
+        max-width: none;
+    }
+
     .booking-list-card {
         grid-template-columns: minmax(0, 1fr) auto;
     }

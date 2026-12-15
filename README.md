@@ -73,6 +73,12 @@ Start MySQL (from the XAMPP Control Panel, or the MySQL service), then double-cl
 
 Keep the three windows open while you use the system, and close them to stop it. Every call between modules is recorded in `storage/logs/webservice.log`, with the XML it sent and received.
 
+Members make, cancel and delete their own bookings. Staff accounts can view every booking, but cannot make bookings or cancel anyone's booking.
+
+### Demo mode for presentations
+
+Staff can check a booking in only after it starts, and members can book only times that have not started yet. To show check-in without waiting, set `DEMO_MODE=true` in `.env`. The **New booking** page then shows a **Start a booking now** panel, which books the chosen facility from the current minute for 15, 30 or 60 minutes. Staff can check that booking in at once. Check-out completes it, as usual. Every other booking rule still applies, including opening hours, closures, overlaps and booking limits. Set `DEMO_MODE=false` again after the presentation.
+
 ## Web services
 
 The modules exchange XML. A `GET` sends its fields in the query string, and a `POST` sends an XML `<request>` document (`Content-Type: application/xml`). Every answer is an XML `<response>` document. Every service needs a bearer token that expires (see [Service tokens](#service-tokens)), and every request and response carries `requestId`, `timestamp` and `status`.

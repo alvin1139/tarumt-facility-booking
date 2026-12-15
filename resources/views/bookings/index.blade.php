@@ -4,22 +4,44 @@
 --}}
 @extends('facilities.layout')
 
-@section('title', 'My bookings')
+@section('title', $viewsAll ? 'Bookings' : 'My bookings')
 
 @push('styles')
     <link rel="stylesheet" href="{{ asset('css/booking-pages.css') }}">
 @endpush
 
 @section('content')
+    @php
+        $hasFilters = $filters['search'] !== '' || $filters['facility_id'] !== '' || $filters['status'] !== '' || $filters['date'] !== '';
+    @endphp
+
     <header class="booking-hero">
         <div>
-            <h1>My bookings</h1>
-            <p>View and manage your facility bookings.</p>
+            <h1>{{ $viewsAll ? 'Bookings' : 'My bookings' }}</h1>
+            <p>{{ $viewsAll ? 'View every member’s facility bookings. Staff accounts can view bookings but cannot make or cancel them.' : 'View and manage your facility bookings.' }}</p>
         </div>
-        <a class="button booking-hero-action" href="{{ route('bookings.create') }}">New booking <span aria-hidden="true">+</span></a>
+        @can('make-bookings')
+            <a class="button booking-hero-action" href="{{ route('bookings.create') }}">New booking <span aria-hidden="true">+</span></a>
+        @endcan
     </header>
 
     <form class="panel booking-filter" method="GET" action="{{ route('bookings.index') }}" aria-label="Filter bookings">
+        @if ($viewsAll)
+            <div class="field booking-filter-search">
+                <label for="booking-search">Search</label>
+                <input id="booking-search" type="search" name="search" value="{{ $filters['search'] }}" maxlength="100"
+                       placeholder="Member name, email or booking code" autocomplete="off">
+            </div>
+        @endif
+        <div class="field booking-filter-facility">
+            <label for="booking-facility-filter">Facility</label>
+            <select id="booking-facility-filter" name="facility_id">
+                <option value="">All facilities</option>
+                @foreach ($facilities as $facility)
+                    <option value="{{ $facility->id }}" @selected($filters['facility_id'] === (string) $facility->id)>{{ $facility->name }}</option>
+                @endforeach
+            </select>
+        </div>
         <div class="field">
             <label for="booking-status-filter">Status</label>
             <select id="booking-status-filter" name="status">
@@ -35,7 +57,7 @@
         </div>
         <div class="actions booking-filter-actions">
             <button class="button button--secondary" type="submit">Apply filters</button>
-            @if ($filters['status'] || $filters['date'])
+            @if ($hasFilters)
                 <a href="{{ route('bookings.index') }}">Clear</a>
             @endif
         </div>
@@ -51,9 +73,11 @@
 
         @if ($bookings->isEmpty())
             <div class="panel booking-empty">
-                @if ($filters['status'] || $filters['date'])
+                @if ($hasFilters)
                     <p>No bookings match these filters.</p>
                     <a class="button button--secondary" href="{{ route('bookings.index') }}">Clear filters</a>
+                @elseif ($viewsAll)
+                    <p>No bookings have been made yet.</p>
                 @else
                     <p>You have no bookings yet.</p>
                     <a class="button button--secondary" href="{{ route('facilities.index') }}">Browse facilities</a>
@@ -71,6 +95,9 @@
                             <div class="booking-list-name">
                                 <p class="booking-reference">Code {{ $booking->booking_code }}</p>
                                 <h3>{{ $booking->facility->name }}</h3>
+                                @if ($viewsAll)
+                                    <p class="booking-list-member">Booked by {{ $booking->user->name }}</p>
+                                @endif
                                 @if ($booking->cancellation_reason)
                                     <p class="booking-list-note">Cancelled by facility staff: {{ $booking->cancellation_reason }}</p>
                                 @endif

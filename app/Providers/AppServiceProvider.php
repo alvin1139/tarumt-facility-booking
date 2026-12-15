@@ -35,6 +35,10 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('manage-facilities', static fn (User $user): bool => $user->is_facility_staff === true);
         Gate::define('manage-attendance', static fn (User $user): bool => $user->is_facility_staff === true);
         Gate::define('manage-reports', static fn (User $user): bool => $user->is_facility_staff === true);
+        // Staff can look at every booking but cannot make bookings. A visitor who is not signed in may still
+        // follow a booking link, which takes them to the sign-in page first.
+        Gate::define('view-all-bookings', static fn (User $user): bool => $user->is_facility_staff === true);
+        Gate::define('make-bookings', static fn (?User $user): bool => $user?->is_facility_staff !== true);
 
         // Each rate limit has a name, so each keeps its own counter. A plain "throttle:8,1" shares one counter
         // per IP address (or per signed-in user) across every limited route, so calls between the modules used up

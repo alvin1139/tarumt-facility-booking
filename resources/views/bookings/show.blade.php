@@ -18,15 +18,33 @@
     @endphp
 
     <div class="booking-form-page">
-        <p class="back-link"><a href="{{ route('bookings.index') }}">Back to my bookings</a></p>
+        <p class="back-link"><a href="{{ route('bookings.index') }}">{{ $viewsAll ? 'Back to bookings' : 'Back to my bookings' }}</a></p>
 
         <header class="booking-hero">
             <div>
                 <h1>{{ $booking->facility->name }}</h1>
-                <p class="booking-reference">Booking code <strong>{{ $booking->booking_code }}</strong></p>
             </div>
             <span class="booking-status booking-status--{{ $booking->status->value }}">{{ $booking->status->label() }}</span>
         </header>
+
+        <section class="panel booking-identity" aria-label="Member and booking code">
+            <div>
+                <span class="booking-identity-label">Booked by</span>
+                <strong class="booking-identity-name">{{ $booking->user->name }}</strong>
+                @if ($viewsAll)
+                    <span class="booking-identity-note">{{ $booking->user->email }}</span>
+                @endif
+            </div>
+            <div class="booking-identity-code">
+                <span class="booking-identity-label">Booking code</span>
+                <strong class="booking-identity-value">{{ $booking->booking_code }}</strong>
+                @if ($awaitsCheckIn)
+                    <span class="booking-identity-note">
+                        {{ $viewsAll ? 'Enter this code on the Attendance page to check the member in.' : 'Show this code to facility staff when you arrive to check in.' }}
+                    </span>
+                @endif
+            </div>
+        </section>
 
         <section class="panel stack booking-detail" aria-labelledby="booking-summary-title">
             <h2 id="booking-summary-title">Booking details</h2>

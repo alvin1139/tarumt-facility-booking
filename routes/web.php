@@ -33,10 +33,16 @@ Route::middleware(['auth', 'can:manage-facilities'])->scopeBindings()->group(fun
 Route::resource('facilities', FacilityController::class)->only(['index', 'show']);
 
 Route::middleware('auth')->group(function (): void {
-    Route::get('/bookings/timeline', [BookingController::class, 'timeline'])
-        ->middleware('throttle:booking-timeline')
-        ->name('bookings.timeline');
-    Route::resource('bookings', BookingController::class)->only(['index', 'create', 'store', 'show', 'destroy']);
+    // Only members make bookings; staff accounts can view bookings but not make them.
+    Route::middleware('can:make-bookings')->group(function (): void {
+        Route::get('/bookings/timeline', [BookingController::class, 'timeline'])
+            ->middleware('throttle:booking-timeline')
+            ->name('bookings.timeline');
+        Route::get('/bookings/create', [BookingController::class, 'create'])->name('bookings.create');
+        Route::post('/bookings', [BookingController::class, 'store'])->name('bookings.store');
+        Route::post('/bookings/start-now', [BookingController::class, 'startNow'])->name('bookings.start-now');
+    });
+    Route::resource('bookings', BookingController::class)->only(['index', 'show', 'destroy']);
     Route::patch('/bookings/{booking}/cancel', [BookingController::class, 'cancel'])->name('bookings.cancel');
 
     Route::prefix('attendance')->name('attendance.')->group(function (): void {

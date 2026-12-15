@@ -36,10 +36,31 @@ final class BookingService
 
     public function create(User $user, Facility $facility, CarbonImmutable $start, CarbonImmutable $end): Booking
     {
+        return $this->book($user, $facility, $start, $end, startsNow: false);
+    }
+
+    /**
+     * Demo mode only (config app.demo_mode): books the facility from the current minute, so staff can check the
+     * booking in at once during a presentation. Every other booking rule still applies.
+     */
+    public function createStartingNow(User $user, Facility $facility, int $minutes): Booking
+    {
+        if (config('app.demo_mode') !== true) {
+            throw ValidationException::withMessages(['start_time' => 'Bookings that start now are only available in demo mode.']);
+        }
+
+        $start = CarbonImmutable::now(FacilityAvailabilityFacade::TIMEZONE)->startOfMinute();
+
+        return $this->book($user, $facility, $start, $start->addMinutes($minutes), startsNow: true);
+    }
+
+    /** @param  bool  $startsNow  True only for a demo booking, which may start at the current minute. */
+    private function book(User $user, Facility $facility, CarbonImmutable $start, CarbonImmutable $end, bool $startsNow): Booking
+    {
         $start = $start->setTimezone(FacilityAvailabilityFacade::TIMEZONE);
         $end = $end->setTimezone(FacilityAvailabilityFacade::TIMEZONE);
 
-        return DB::transaction(function () use ($user, $facility, $start, $end): Booking {
+        return DB::transaction(function () use ($user, $facility, $start, $end, $startsNow): Booking {
             $lockedUser = User::query()->lockForUpdate()->findOrFail($user->getKey());
             $lockedFacility = Facility::query()->lockForUpdate()->find($facility->getKey());
             if ($lockedFacility === null) {
@@ -47,7 +68,7 @@ final class BookingService
             }
 
             $now = CarbonImmutable::now(FacilityAvailabilityFacade::TIMEZONE);
-            if ($start <= $now) {
+            if (! $startsNow && $start <= $now) {
                 throw ValidationException::withMessages(['start_time' => 'Choose a start time in the future.']);
             }
 
@@ -103,16 +124,16 @@ final class BookingService
             $booking->starts_at = $start;
             $booking->ends_at = $end;
             $booking->status = BookingStatus::Confirmed;
-            $this->saveWithCode($booking);
+            $this->saveWithCode($booking, $startsNow);
 
             return $booking;
         }, 3);
     }
 
-    private function saveWithCode(Booking $booking): void
+    private function saveWithCode(Booking $booking, bool $startsNow): void
     {
         for ($attempt = 0; $attempt < self::MAX_CODE_ATTEMPTS; $attempt++) {
-            if ($booking->starts_at <= CarbonImmutable::now(FacilityAvailabilityFacade::TIMEZONE)) {
+            if (! $startsNow && $booking->starts_at <= CarbonImmutable::now(FacilityAvailabilityFacade::TIMEZONE)) {
                 throw ValidationException::withMessages(['start_time' => 'Choose a start time in the future.']);
             }
 

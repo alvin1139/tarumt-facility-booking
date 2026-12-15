@@ -32,6 +32,56 @@
                 <a class="button button--secondary" href="{{ route('facilities.index') }}">Browse facilities</a>
             </div>
         @else
+            @if ($demoMode)
+                @php
+                    $demoFacility = old('demo_facility_id', $selectedFacility?->id);
+                    $demoLength = old('demo_minutes', 30);
+                @endphp
+                <section class="panel booking-demo" aria-labelledby="booking-demo-title">
+                    <div>
+                        <span class="booking-demo-badge">Demo mode</span>
+                        <h2 id="booking-demo-title">Start a booking now</h2>
+                        <p>For presentations: the booking starts at the current minute, so staff can check it in straight away. Every other booking rule still applies.</p>
+                    </div>
+                    <form class="booking-demo-form" method="POST" action="{{ route('bookings.start-now') }}"
+                          data-confirm-title="Start a demo booking now?"
+                          data-confirm="The booking starts at the current minute, so it cannot be cancelled. Staff can check it in straight away."
+                          data-confirm-button="Start now"
+                          data-confirm-cancel="Not now"
+                          data-confirm-tone="primary">
+                        @csrf
+                        <div class="field">
+                            <label for="booking-demo-facility">Facility</label>
+                            <select id="booking-demo-facility" name="demo_facility_id" required
+                                    @error('demo_facility_id') aria-invalid="true" aria-describedby="booking-demo-facility-error" @enderror>
+                                @foreach ($facilities as $facility)
+                                    <option value="{{ $facility->id }}" @selected((string) $demoFacility === (string) $facility->id)>{{ $facility->name }}</option>
+                                @endforeach
+                            </select>
+                            @error('demo_facility_id')
+                                <p class="field-error" id="booking-demo-facility-error">{{ $message }}</p>
+                            @enderror
+                        </div>
+                        <div class="field">
+                            <label for="booking-demo-minutes">Length</label>
+                            <select id="booking-demo-minutes" name="demo_minutes" required
+                                    @error('demo_minutes') aria-invalid="true" aria-describedby="booking-demo-minutes-error" @enderror>
+                                @foreach ($demoMinutes as $minutes)
+                                    <option value="{{ $minutes }}" @selected((string) $demoLength === (string) $minutes)>{{ $minutes }} minutes</option>
+                                @endforeach
+                            </select>
+                            @error('demo_minutes')
+                                <p class="field-error" id="booking-demo-minutes-error">{{ $message }}</p>
+                            @enderror
+                        </div>
+                        <button class="button" type="submit">Start now</button>
+                    </form>
+                    @error('demo')
+                        <p class="booking-demo-error" role="alert">{{ $message }}</p>
+                    @enderror
+                </section>
+            @endif
+
             <div class="panel stack booking-form" data-booking-timeline="{{ route('bookings.timeline', absolute: false) }}">
                 <form class="booking-timeline-filters" method="GET" action="{{ route('bookings.create') }}" data-booking-filters>
                     <div class="field">

@@ -233,7 +233,8 @@ class AttendanceManagementTest extends TestCase
         $facility = Facility::factory()->create();
         $facility->openingSchedules()->create(['day_of_week' => 1, 'opens_at' => '09:00', 'closes_at' => '18:00']);
         $booking = Booking::factory()->for($facility)->create($this->bookingTimes());
-        $this->actingAs(User::factory()->create(['is_facility_staff' => true]));
+        $staff = User::factory()->create(['is_facility_staff' => true]);
+        $this->actingAs($staff);
         $this->post(route('attendance.check-in'), $this->checkInDetails($booking))->assertRedirect();
         $original = $booking->attendanceRecord()->sole();
         $archiveReason = 'Check-in entered for the wrong booking';
@@ -252,6 +253,7 @@ class AttendanceManagementTest extends TestCase
         $this->assertSoftDeleted($original);
         $this->assertSame($archiveReason, $original->changes()->where('action', 'deleted')->sole()->reason);
         $timeline = route('bookings.timeline', ['facility_id' => $facility->id, 'date' => '2030-01-07']);
+        $this->actingAs(User::factory()->create());
         $this->assertSame('available', collect($this->getJson($timeline)->assertOk()->json('slots'))->keyBy('start')['10:30']['status']);
         $rebooked = $this->post(route('bookings.store'), [
             'facility_id' => $facility->id,
@@ -263,6 +265,7 @@ class AttendanceManagementTest extends TestCase
         $rebooked->assertRedirect(route('bookings.show', $replacement));
         $this->assertSame(BookingStatus::Confirmed, $replacement->status);
 
+        $this->actingAs($staff);
         $this->get(route('attendance.show', $original))->assertOk()
             ->assertSee($archiveReason)
             ->assertSee('its remaining time was released')

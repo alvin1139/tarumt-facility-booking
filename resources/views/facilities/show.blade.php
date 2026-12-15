@@ -32,7 +32,9 @@
                 <h1>{{ $facility->name }}</h1>
             </div>
             <div class="actions">
-                <a class="button" href="{{ route('bookings.create', ['facility' => $facility->id]) }}">Book this facility</a>
+                @can('make-bookings')
+                    <a class="button" href="{{ route('bookings.create', ['facility' => $facility->id]) }}">Book this facility</a>
+                @endcan
                 @can('manage-facilities')
                     <a class="button button--secondary" href="{{ route('facilities.edit', $facility) }}">Edit facility</a>
                     <form method="POST" action="{{ route('facilities.destroy', $facility) }}"

@@ -15,25 +15,51 @@ use App\Services\Bookings\BookingService;
 use App\Services\Bookings\BookingTimeline;
 use App\Services\Facilities\FacilityAvailabilityFacade;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class BookingController extends Controller
 {
+    /** The lengths, in minutes, offered for a demo booking that starts now. */
+    private const DEMO_MINUTES = [15, 30, 60];
+
     public function __construct(private BookingService $bookingService) {}
 
+    /**
+     * A member sees their own bookings; staff see every booking, but only to view it.
+     * Staff can also search by the member's name or email, or by booking code.
+     */
     public function index(Request $request): View
     {
+        $user = $this->user($request);
+        $viewsAll = $user->can('view-all-bookings');
+        $search = $request->query('search');
+        $search = $viewsAll && is_string($search) ? mb_substr(trim($search), 0, 100) : '';
         $status = $request->query('status');
         $status = is_string($status) ? BookingStatus::tryFrom($status) : null;
         $date = $this->dateFilter($request->query('date'));
-        $bookings = $this->user($request)->bookings()
-            ->with('facility.category')
+        $facilities = Facility::withTrashed()
+            ->whereIn('id', $this->visibleBookings($user, $viewsAll)->select('facility_id'))
+            ->orderBy('name')
+            ->get(['id', 'name']);
+        $facilityId = $request->query('facility_id');
+        $facility = filter_var($facilityId, FILTER_VALIDATE_INT) ? $facilities->find((int) $facilityId) : null;
+        $bookings = $this->visibleBookings($user, $viewsAll)
+            ->with($viewsAll ? ['facility.category', 'user'] : ['facility.category'])
+            ->when($search !== '', fn ($query) => $query->where(fn ($match) => $match
+                ->where('booking_code', 'like', '%'.$search.'%')
+                ->orWhereHas('user', fn ($member) => $member
+                    ->where('name', 'like', '%'.$search.'%')
+                    ->orWhere('email', 'like', '%'.$search.'%'))))
+            ->when($facility, fn ($query) => $query->where('facility_id', $facility->id))
             ->when($status, fn ($query) => $query->where('status', $status->value))
             ->when($date, fn ($query) => $query
                 ->where('starts_at', '>=', $date->startOfDay())
@@ -41,11 +67,23 @@ class BookingController extends Controller
             ->orderByDesc('starts_at')
             ->orderByDesc('id')
             ->paginate(10)
-            ->appends(array_filter(['status' => $status?->value, 'date' => $date?->toDateString()]));
+            ->appends(array_filter([
+                'search' => $search,
+                'facility_id' => $facility?->id,
+                'status' => $status?->value,
+                'date' => $date?->toDateString(),
+            ]));
 
         return view('bookings.index', [
             'bookings' => $bookings,
-            'filters' => ['status' => $status?->value ?? '', 'date' => $date?->toDateString() ?? ''],
+            'viewsAll' => $viewsAll,
+            'facilities' => $facilities,
+            'filters' => [
+                'search' => $search,
+                'facility_id' => (string) ($facility?->id ?? ''),
+                'status' => $status?->value ?? '',
+                'date' => $date?->toDateString() ?? '',
+            ],
             'statuses' => BookingStatus::cases(),
         ]);
     }
@@ -72,7 +110,10 @@ class BookingController extends Controller
             ? $bookingTimeline->forDate($this->user($request), $selectedFacility, $date)
             : ['message' => null, 'slots' => [], 'closures' => []];
 
-        return view('bookings.create', compact('facilities', 'selectedFacility', 'defaults', 'timeline'));
+        return view('bookings.create', compact('facilities', 'selectedFacility', 'defaults', 'timeline') + [
+            'demoMode' => config('app.demo_mode') === true,
+            'demoMinutes' => self::DEMO_MINUTES,
+        ]);
     }
 
     public function timeline(Request $request, BookingTimeline $bookingTimeline): JsonResponse|Response
@@ -125,15 +166,47 @@ class BookingController extends Controller
         return to_route('bookings.show', $booking)->with('status', 'Your booking is confirmed.');
     }
 
+    /** Demo mode only: books the chosen facility from the current minute, so staff can check it in at once. */
+    public function startNow(Request $request): RedirectResponse
+    {
+        abort_unless(config('app.demo_mode') === true, 404);
+        $data = $request->validate([
+            'demo_facility_id' => ['required', 'integer', Rule::exists('facilities', 'id')->whereNull('deleted_at')],
+            'demo_minutes' => ['required', 'integer', Rule::in(self::DEMO_MINUTES)],
+        ], [
+            'demo_facility_id.required' => 'Choose a facility.',
+            'demo_facility_id.exists' => 'Choose a facility from the list.',
+            'demo_minutes.required' => 'Choose how long the booking lasts.',
+            'demo_minutes.in' => 'Choose one of the listed lengths.',
+        ]);
+
+        $facility = Facility::query()->findOrFail($data['demo_facility_id']);
+        try {
+            $booking = $this->bookingService->createStartingNow($this->user($request), $facility, (int) $data['demo_minutes']);
+        } catch (ValidationException $exception) {
+            throw ValidationException::withMessages(['demo' => $exception->validator->errors()->first()]);
+        }
+
+        return to_route('bookings.show', $booking)
+            ->with('status', "Demo booking confirmed. It has started, so staff can check it in now with code {$booking->booking_code}.");
+    }
+
+    /** The member who made a booking can view it and act on it; staff can view any booking, but not change it. */
     public function show(Request $request, Booking $booking): View
     {
-        abort_unless($booking->user_id === $this->user($request)->id, 404);
-        $booking->load(['facility.category', 'attendanceRecord']);
+        $user = $this->user($request);
+        $isOwner = $booking->user_id === $user->id;
+        abort_unless($isOwner || $user->can('view-all-bookings'), 404);
+        $booking->load(['facility.category', 'attendanceRecord', 'user']);
 
         return view('bookings.show', [
             'booking' => $booking,
-            'canCancel' => $this->bookingService->canCancel($booking),
-            'canRemove' => $this->bookingService->canRemove($booking),
+            'viewsAll' => $user->can('view-all-bookings'),
+            'awaitsCheckIn' => $booking->status === BookingStatus::Confirmed
+                && $booking->attendanceRecord === null
+                && $booking->ends_at->isFuture(),
+            'canCancel' => $isOwner && $this->bookingService->canCancel($booking),
+            'canRemove' => $isOwner && $this->bookingService->canRemove($booking),
         ]);
     }
 
@@ -158,6 +231,12 @@ class BookingController extends Controller
         }
 
         return CarbonImmutable::createFromFormat('!Y-m-d', $date, FacilityAvailabilityFacade::TIMEZONE);
+    }
+
+    /** @return Builder<Booking>|HasMany<Booking, User> */
+    private function visibleBookings(User $user, bool $viewsAll): Builder|HasMany
+    {
+        return $viewsAll ? Booking::query() : $user->bookings();
     }
 
     private function user(Request $request): User

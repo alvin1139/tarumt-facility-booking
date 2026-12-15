@@ -7,6 +7,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AttendanceStatus;
 use App\Enums\BookingStatus;
 use App\Models\Booking;
 use App\Models\Facility;
@@ -19,6 +20,8 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -194,13 +197,231 @@ class BookingManagementTest extends TestCase
     public function test_members_cannot_read_or_change_other_members_bookings(): void
     {
         $booking = Booking::factory()->create();
-        $this->actingAs(User::factory()->create(['is_facility_staff' => true]));
+        $this->actingAs(User::factory()->create());
         $this->get(route('bookings.index'))->assertOk()->assertDontSee($booking->booking_code);
+        $this->get(route('bookings.index', ['facility_id' => $booking->facility_id]))->assertOk()->assertDontSee($booking->booking_code);
         $this->get(route('bookings.show', $booking))->assertNotFound();
         $this->patch(route('bookings.cancel', $booking))->assertNotFound();
         $this->delete(route('bookings.destroy', $booking))->assertNotFound();
         $this->assertSame(BookingStatus::Confirmed, $booking->fresh()->status);
         $this->assertNotSoftDeleted($booking);
+    }
+
+    public function test_members_can_filter_their_bookings_by_facility(): void
+    {
+        $member = User::factory()->create();
+        $hall = Facility::factory()->create(['name' => 'Main Hall']);
+        $court = Facility::factory()->create(['name' => 'Badminton Court']);
+        $unbooked = Facility::factory()->create(['name' => 'Music Room']);
+        $inHall = Booking::factory()->for($member)->for($hall)->create();
+        $onCourt = Booking::factory()->for($member)->for($court)->create(['starts_at' => now()->addDays(2)->setTime(9, 0)]);
+        $someoneElsesInHall = Booking::factory()->for($hall)->create(['starts_at' => now()->addDays(3)->setTime(9, 0)]);
+        $hall->delete();
+        $this->actingAs($member);
+
+        $this->get(route('bookings.index'))->assertOk()
+            ->assertSee('All facilities')
+            ->assertSee('Main Hall')
+            ->assertSee('Badminton Court')
+            ->assertDontSee('Music Room')
+            ->assertSee($inHall->booking_code)
+            ->assertSee($onCourt->booking_code)
+            ->assertDontSee($someoneElsesInHall->booking_code);
+        $this->get(route('bookings.index', ['facility_id' => $hall->id]))->assertOk()
+            ->assertSee('<option value="'.$hall->id.'" selected>Main Hall</option>', false)
+            ->assertSee('Clear')
+            ->assertSee($inHall->booking_code)
+            ->assertDontSee($onCourt->booking_code)
+            ->assertDontSee($someoneElsesInHall->booking_code);
+        $this->get(route('bookings.index', ['facility_id' => $court->id, 'status' => 'cancelled']))->assertOk()
+            ->assertSee('No bookings match these filters.');
+
+        foreach ([$unbooked->id, 'not-a-facility'] as $ignoredFacility) {
+            $this->get(route('bookings.index', ['facility_id' => $ignoredFacility]))->assertOk()
+                ->assertSee($inHall->booking_code)
+                ->assertSee($onCourt->booking_code);
+        }
+    }
+
+    public function test_staff_can_view_every_booking_but_cannot_make_or_change_bookings(): void
+    {
+        config(['app.demo_mode' => true]);
+        $facility = $this->openFacility();
+        $member = User::factory()->create(['name' => 'Aisyah Rahman']);
+        $booking = Booking::factory()->for($member)->for($facility)->create();
+        $staff = User::factory()->create(['is_facility_staff' => true]);
+        $this->actingAs($staff);
+
+        $this->get(route('bookings.index'))->assertOk()
+            ->assertSee('Staff accounts can view bookings but cannot make or cancel them.')
+            ->assertSee('Booked by Aisyah Rahman')
+            ->assertSee($booking->booking_code)
+            ->assertDontSee('New booking');
+        $this->get(route('bookings.index', ['facility_id' => $facility->id]))->assertOk()->assertSee($booking->booking_code);
+        $this->get(route('bookings.show', $booking))->assertOk()
+            ->assertSee($booking->booking_code)
+            ->assertSee('Aisyah Rahman')
+            ->assertSee('Back to bookings')
+            ->assertDontSee('Cancel booking');
+        $this->get(route('facilities.show', $facility))->assertOk()->assertDontSee('Book this facility');
+
+        $this->get(route('bookings.create', ['facility' => $facility->id]))->assertForbidden()->assertSee('Access denied');
+        $this->getJson(route('bookings.timeline', ['facility_id' => $facility->id, 'date' => '2030-01-07']))->assertForbidden();
+        $this->post(route('bookings.store'), $this->slot($facility))->assertForbidden();
+        $this->post(route('bookings.start-now'), ['demo_facility_id' => $facility->id, 'demo_minutes' => 30])->assertForbidden();
+        $this->patch(route('bookings.cancel', $booking))->assertNotFound();
+        $this->delete(route('bookings.destroy', $booking))->assertNotFound();
+        $this->assertSame(1, Booking::query()->count());
+        $this->assertSame(BookingStatus::Confirmed, $booking->fresh()->status);
+
+        $this->actingAs($member)->get(route('bookings.show', $booking))->assertOk()
+            ->assertSee('Back to my bookings')
+            ->assertSee('Cancel booking')
+            ->assertDontSee($member->email);
+    }
+
+    public function test_staff_can_search_bookings_by_member_name_email_or_booking_code(): void
+    {
+        $aisyah = User::factory()->create(['name' => 'Aisyah Rahman', 'email' => 'aisyah@example.test']);
+        $weiMing = User::factory()->create(['name' => 'Tan Wei Ming', 'email' => 'weiming@example.test']);
+        $aisyahBooking = Booking::factory()->for($aisyah)->create(['booking_code' => '123456']);
+        $weiMingBooking = Booking::factory()->for($weiMing)->create([
+            'booking_code' => '654321',
+            'starts_at' => now()->addDays(2)->setTime(9, 0),
+        ]);
+        $this->actingAs(User::factory()->create(['is_facility_staff' => true]));
+
+        $this->get(route('bookings.index'))->assertOk()
+            ->assertSee('name="search"', false)
+            ->assertSee($aisyahBooking->booking_code)
+            ->assertSee($weiMingBooking->booking_code);
+
+        foreach (['aisyah', 'RAHMAN', 'aisyah@example', '1234'] as $search) {
+            $this->get(route('bookings.index', ['search' => $search]))->assertOk()
+                ->assertSee('Booked by Aisyah Rahman')
+                ->assertDontSee('Booked by Tan Wei Ming');
+        }
+
+        $this->get(route('bookings.index', ['search' => '  weiming@  ']))->assertOk()
+            ->assertSee('value="weiming@"', false)
+            ->assertSee('Booked by Tan Wei Ming')
+            ->assertDontSee('Booked by Aisyah Rahman');
+        $this->get(route('bookings.index', ['search' => 'nobody', 'status' => 'confirmed']))->assertOk()
+            ->assertSee('No bookings match these filters.')
+            ->assertSee('Clear');
+    }
+
+    public function test_members_get_no_search_box_and_still_see_only_their_own_bookings(): void
+    {
+        $member = User::factory()->create(['name' => 'Siti Aminah']);
+        $own = Booking::factory()->for($member)->create();
+        $someoneElses = Booking::factory()->for(User::factory()->create(['name' => 'Aisyah Rahman']))
+            ->create(['starts_at' => now()->addDays(2)->setTime(9, 0)]);
+        $this->actingAs($member);
+
+        $this->get(route('bookings.index', ['search' => 'Aisyah']))->assertOk()
+            ->assertDontSee('name="search"', false)
+            ->assertSee($own->booking_code)
+            ->assertDontSee($someoneElses->booking_code);
+    }
+
+    public function test_booking_details_show_the_member_name_and_booking_code_prominently(): void
+    {
+        $member = User::factory()->create(['name' => 'Siti Aminah', 'email' => 'siti@example.test']);
+        $booking = Booking::factory()->for($member)->create(['booking_code' => '070346']);
+        $staff = User::factory()->create(['is_facility_staff' => true]);
+        $memberHint = 'Show this code to facility staff when you arrive to check in.';
+
+        $this->actingAs($member)->get(route('bookings.show', $booking))->assertOk()
+            ->assertSee('<strong class="booking-identity-name">Siti Aminah</strong>', false)
+            ->assertSee('<strong class="booking-identity-value">070346</strong>', false)
+            ->assertSeeText($memberHint)
+            ->assertDontSee('siti@example.test');
+        $this->actingAs($staff)->get(route('bookings.show', $booking))->assertOk()
+            ->assertSee('<strong class="booking-identity-name">Siti Aminah</strong>', false)
+            ->assertSee('<strong class="booking-identity-value">070346</strong>', false)
+            ->assertSeeText('siti@example.test')
+            ->assertSeeText('Enter this code on the Attendance page to check the member in.')
+            ->assertDontSeeText($memberHint);
+
+        $booking->forceFill(['status' => BookingStatus::Cancelled, 'cancelled_at' => now()])->save();
+        $this->actingAs($member)->get(route('bookings.show', $booking))->assertOk()
+            ->assertSee('<strong class="booking-identity-value">070346</strong>', false)
+            ->assertDontSeeText($memberHint);
+    }
+
+    public function test_bookings_that_start_now_are_only_offered_in_demo_mode(): void
+    {
+        config(['app.demo_mode' => false]);
+        $facility = $this->openFacility();
+        $member = User::factory()->create();
+        $this->travelTo(CarbonImmutable::parse('2030-01-07 10:07:30', 'Asia/Kuala_Lumpur'));
+        $this->actingAs($member);
+
+        $this->get(route('bookings.create', ['facility' => $facility->id]))->assertOk()->assertDontSee('Start a booking now');
+        $this->post(route('bookings.start-now'), ['demo_facility_id' => $facility->id, 'demo_minutes' => 30])->assertNotFound();
+        $this->assertThrows(
+            fn () => app(BookingService::class)->createStartingNow($member, $facility, 30),
+            ValidationException::class,
+            'Bookings that start now are only available in demo mode.',
+        );
+        $this->assertSame(0, Booking::query()->count());
+    }
+
+    public function test_a_demo_booking_starts_now_so_staff_can_check_it_in_and_complete_it_at_once(): void
+    {
+        config(['app.demo_mode' => true]);
+        $facility = $this->openFacility();
+        $member = User::factory()->create();
+        $staff = User::factory()->create(['is_facility_staff' => true]);
+        $this->travelTo(CarbonImmutable::parse('2030-01-07 10:07:30', 'Asia/Kuala_Lumpur'));
+        $this->actingAs($member);
+        $this->get(route('bookings.create', ['facility' => $facility->id]))->assertOk()->assertSee('Start a booking now');
+
+        $response = $this->post(route('bookings.start-now'), ['demo_facility_id' => $facility->id, 'demo_minutes' => 30]);
+        $booking = Booking::query()->sole();
+        $response->assertRedirect(route('bookings.show', $booking))
+            ->assertSessionHas('status', "Demo booking confirmed. It has started, so staff can check it in now with code {$booking->booking_code}.");
+        $this->assertSame($member->id, $booking->user_id);
+        $this->assertSame(BookingStatus::Confirmed, $booking->status);
+        $this->assertTrue($booking->starts_at->equalTo(CarbonImmutable::parse('2030-01-07 10:07', 'Asia/Kuala_Lumpur')));
+        $this->assertTrue($booking->ends_at->equalTo(CarbonImmutable::parse('2030-01-07 10:37', 'Asia/Kuala_Lumpur')));
+        $this->get(route('bookings.show', $booking))->assertOk()->assertDontSee('Cancel booking');
+
+        $this->actingAs($staff)->post(route('attendance.check-in'), ['reference' => $booking->booking_code])
+            ->assertSessionHasNoErrors();
+        $record = $booking->attendanceRecord()->sole();
+        $this->assertSame(AttendanceStatus::CheckedIn, $record->status);
+
+        $this->travelTo(CarbonImmutable::parse('2030-01-07 10:20', 'Asia/Kuala_Lumpur'));
+        $this->patch(route('attendance.check-out', $record))->assertSessionHasNoErrors();
+        $this->assertSame(AttendanceStatus::CheckedOut, $record->fresh()->status);
+        $this->assertSame(BookingStatus::Completed, $booking->fresh()->status);
+    }
+
+    public function test_a_demo_booking_still_follows_the_other_booking_rules(): void
+    {
+        config(['app.demo_mode' => true]);
+        $facility = $this->openFacility();
+        $this->actingAs(User::factory()->create());
+        $startNow = fn (int|string $minutes = 30): TestResponse => $this->post(route('bookings.start-now'), [
+            'demo_facility_id' => $facility->id,
+            'demo_minutes' => $minutes,
+        ]);
+
+        $startNow()->assertSessionHasErrors('demo');
+        $startNow(45)->assertSessionHasErrors('demo_minutes');
+        $this->post(route('bookings.start-now'), ['demo_facility_id' => 999999, 'demo_minutes' => 30])
+            ->assertSessionHasErrors('demo_facility_id');
+
+        $this->travelTo(CarbonImmutable::parse('2030-01-07 17:50', 'Asia/Kuala_Lumpur'));
+        $startNow()->assertSessionHasErrors('demo');
+
+        $this->travelTo(CarbonImmutable::parse('2030-01-07 10:00', 'Asia/Kuala_Lumpur'));
+        Booking::factory()->for($facility)->create(['starts_at' => now()->setTime(10, 15)]);
+        $startNow()->assertSessionHasErrors(['demo' => 'This facility is already booked during part of that time.']);
+        $startNow(15)->assertSessionHasNoErrors();
+        $this->assertSame(2, Booking::query()->count());
     }
 
     public function test_booking_api_returns_only_active_confirmed_time_ranges(): void

@@ -30,7 +30,7 @@
                    @if (request()->routeIs('facilities.index')) aria-current="page" @endif>Facilities</a>
                 <a @class(['nav-link', 'nav-link--active' => request()->routeIs('bookings.*')])
                    href="{{ route('bookings.index') }}"
-                   @if (request()->routeIs('bookings.index')) aria-current="page" @endif>My Bookings</a>
+                   @if (request()->routeIs('bookings.index')) aria-current="page" @endif>{{ auth()->user()?->can('view-all-bookings') ? 'Bookings' : 'My Bookings' }}</a>
                 @auth
                     <a @class(['nav-link', 'nav-link--active' => request()->routeIs('attendance.*')])
                        href="{{ route('attendance.index') }}"
@@ -40,6 +40,11 @@
                            href="{{ route('reports.index') }}"
                            @if (request()->routeIs('reports.index')) aria-current="page" @endif>Reports</a>
                     @endcan
+                    <span @class(['account-badge', 'account-badge--staff' => auth()->user()->is_facility_staff])>
+                        <span class="visually-hidden">Signed in as</span>
+                        <span class="account-badge-name" title="{{ auth()->user()->name }}">{{ auth()->user()->name }}</span>
+                        <span class="account-badge-role">{{ auth()->user()->is_facility_staff ? 'Staff' : 'Student' }}<span class="visually-hidden"> account</span></span>
+                    </span>
                     @if (Route::has('logout'))
                         <form method="POST" action="{{ route('logout') }}">
                             @csrf
