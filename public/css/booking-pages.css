@@ -143,29 +143,39 @@
 }
 
 .booking-status::before {
-    width: .42rem;
-    height: .42rem;
+    width: .5rem;
+    height: .5rem;
     border-radius: 50%;
-    background: currentColor;
+    background: var(--dot-color, currentColor);
     content: '';
 }
 
 .booking-status--confirmed {
-    border-color: #b8ddc8;
-    background: #e8f6ee;
-    color: #175138;
+    --dot-color: var(--status-confirmed);
+    border-color: var(--status-confirmed-border);
+    background: var(--status-confirmed-tint);
+    color: var(--status-confirmed-ink);
+}
+
+.booking-status--cancelled {
+    --dot-color: var(--status-cancelled);
+    border-color: var(--status-cancelled-border);
+    background: var(--status-cancelled-tint);
+    color: var(--status-cancelled-ink);
 }
 
 .booking-status--no_show {
-    border-color: #f0d4ac;
-    background: #fff5e6;
-    color: #854415;
+    --dot-color: var(--status-no-show);
+    border-color: var(--status-no-show-border);
+    background: var(--status-no-show-tint);
+    color: var(--status-no-show-ink);
 }
 
 .booking-status--completed {
-    border-color: #d3c8f1;
-    background: #f4f0fd;
-    color: #4b3392;
+    --dot-color: var(--status-completed);
+    border-color: var(--status-completed-border);
+    background: var(--status-completed-tint);
+    color: var(--status-completed-ink);
 }
 
 .booking-list-note {

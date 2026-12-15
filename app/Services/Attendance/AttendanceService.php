@@ -21,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 
 final class AttendanceService
 {
-    public function __construct(private BookingService $bookingService) {}
+    public function __construct(private BookingService $bookingService, private AttendanceDemoMode $demoMode) {}
 
     public function checkIn(string $reference, User $staff): AttendanceRecord
     {
@@ -258,7 +258,7 @@ final class AttendanceService
 
     private function isWithinCheckInWindow(Booking $booking, CarbonImmutable $time): bool
     {
-        return $time->gte($booking->starts_at) && $time->lt($booking->checkInDeadline());
+        return $time->gte($booking->starts_at) && $time->lt($this->demoMode->checkInDeadline($booking));
     }
 
     private function validateReason(string $reason): string

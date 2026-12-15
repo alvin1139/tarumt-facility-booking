@@ -160,7 +160,13 @@
                                 <td>
                                     <span class="report-status report-tone--{{ $bookingStatus->value }}">{{ $bookingStatus->label() }}</span>
                                 </td>
-                                <td>{{ $attendanceStatus?->label() ?? '—' }}</td>
+                                <td>
+                                    @if ($attendanceStatus)
+                                        <span class="report-status report-tone--{{ $attendanceStatus->value }}">{{ $attendanceStatus->label() }}</span>
+                                    @else
+                                        —
+                                    @endif
+                                </td>
                                 <td class="report-table-time">
                                     @if ($checkInAt)
                                         <time datetime="{{ $checkInAt->toIso8601String() }}">{{ $checkInAt->format('j M Y') }}<span>{{ $checkInAt->format('H:i:s') }}</span></time>

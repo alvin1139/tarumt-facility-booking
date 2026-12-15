@@ -28,6 +28,42 @@
             <p>{{ $canManage ? 'Verify arrivals, record departures and review facility attendance.' : 'Review your recorded check-ins, check-outs and missed bookings.' }}</p>
         </header>
 
+        @if ($demoAvailable)
+            <section @class(['panel', 'attendance-demo', 'attendance-demo--on' => $demoSession]) aria-labelledby="attendance-demo-title">
+                <div>
+                    <span class="attendance-demo-badge">Demo mode</span>
+                    @if ($demoSession)
+                        <h2 id="attendance-demo-title">Demo attendance mode is on</h2>
+                        <p>Turned on by {{ $demoSession->startedBy->name }} on {{ $demoSession->started_at->format('j M Y, H:i') }} (MYT). Staff can check a booking in at any time until it ends, and a booking becomes a no-show only when it ends.</p>
+                    @else
+                        <h2 id="attendance-demo-title">Demo attendance mode</h2>
+                        <p>For presentations: while it is on, staff can check a booking in at any time until it ends, instead of only during its check-in grace period.</p>
+                    @endif
+                </div>
+                @if ($demoSession)
+                    <form method="POST" action="{{ route('attendance.demo-mode.end') }}"
+                          data-confirm-title="End demo attendance mode?"
+                          data-confirm="The normal check-in grace period applies again. Bookings that are past it and not checked in are recorded as no-shows at the next check."
+                          data-confirm-button="End demo mode"
+                          data-confirm-cancel="Keep it on">
+                        @csrf
+                        @method('DELETE')
+                        <button class="button button--secondary" type="submit">End demo attendance mode</button>
+                    </form>
+                @else
+                    <form method="POST" action="{{ route('attendance.demo-mode.start') }}"
+                          data-confirm-title="Start demo attendance mode?"
+                          data-confirm="Staff can then check bookings in at any time until they end. Turn it off after the presentation."
+                          data-confirm-button="Start demo mode"
+                          data-confirm-cancel="Not now"
+                          data-confirm-tone="primary">
+                        @csrf
+                        <button class="button" type="submit">Start demo attendance mode</button>
+                    </form>
+                @endif
+            </section>
+        @endif
+
         @if ($canManage)
             <div class="attendance-desk">
                 <section class="panel stack attendance-check-in" aria-labelledby="attendance-check-in-title">

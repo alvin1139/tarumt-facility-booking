@@ -52,6 +52,9 @@ Route::middleware('auth')->group(function (): void {
         Route::middleware('can:manage-attendance')->group(function (): void {
             Route::post('/check-in', [AttendanceController::class, 'checkIn'])->middleware('throttle:check-in')->name('check-in');
             Route::post('/process-missed', [AttendanceController::class, 'processMissed'])->middleware('throttle:process-missed')->name('process-missed');
+            // Registered before DELETE /{attendance}, which would otherwise take /demo-mode as a record id.
+            Route::post('/demo-mode', [AttendanceController::class, 'startDemoMode'])->name('demo-mode.start');
+            Route::delete('/demo-mode', [AttendanceController::class, 'endDemoMode'])->name('demo-mode.end');
             Route::patch('/{attendance}/check-out', [AttendanceController::class, 'checkOut'])->name('check-out');
             Route::patch('/{attendance}/correct', [AttendanceController::class, 'correct'])->name('correct');
             Route::delete('/{attendance}', [AttendanceController::class, 'destroy'])->name('destroy');

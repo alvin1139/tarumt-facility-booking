@@ -11,6 +11,29 @@
     --danger: #9c303c;
     --radius: 1rem;
     --shadow: 0 5px 20px #14244008;
+    /* Status colours, shared so that a status looks the same on every page.
+       Completed and Checked out are green, both No-show statuses are red,
+       and Cancelled and Archived are grey. */
+    --status-confirmed: #2563eb;
+    --status-confirmed-ink: #1e40af;
+    --status-confirmed-tint: #dbeafe;
+    --status-confirmed-border: #b5cdfa;
+    --status-checked-in: #d97706;
+    --status-checked-in-ink: #92400e;
+    --status-checked-in-tint: #fef3c7;
+    --status-checked-in-border: #f5d37f;
+    --status-completed: #16a34a;
+    --status-completed-ink: #166534;
+    --status-completed-tint: #dcfce7;
+    --status-completed-border: #a5e2bb;
+    --status-no-show: #dc2626;
+    --status-no-show-ink: #991b1b;
+    --status-no-show-tint: #fee2e2;
+    --status-no-show-border: #f7b4b4;
+    --status-cancelled: #64748b;
+    --status-cancelled-ink: #475569;
+    --status-cancelled-tint: #f1f5f9;
+    --status-cancelled-border: #cbd5e1;
 }
 
 * {

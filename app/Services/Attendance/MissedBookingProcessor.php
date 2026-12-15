@@ -19,7 +19,7 @@ use RuntimeException;
 
 final class MissedBookingProcessor
 {
-    public function __construct(private BookingStatusClient $bookingClient) {}
+    public function __construct(private BookingStatusClient $bookingClient, private AttendanceDemoMode $demoMode) {}
 
     /** @return array{recorded: int, failed: int} */
     public function run(): array
@@ -35,7 +35,7 @@ final class MissedBookingProcessor
             ->with('policy')
             ->chunkById(100, function (Collection $bookings) use ($now, &$results): void {
                 foreach ($bookings as $booking) {
-                    if ($booking->status === BookingStatus::Confirmed && $booking->checkInDeadline()->gt($now)) {
+                    if ($booking->status === BookingStatus::Confirmed && $this->demoMode->checkInDeadline($booking)->gt($now)) {
                         continue;
                     }
 

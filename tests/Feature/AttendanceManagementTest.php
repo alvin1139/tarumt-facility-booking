@@ -9,6 +9,7 @@ namespace Tests\Feature;
 
 use App\Enums\AttendanceStatus;
 use App\Enums\BookingStatus;
+use App\Models\AttendanceDemoSession;
 use App\Models\AttendanceRecord;
 use App\Models\Booking;
 use App\Models\Facility;
@@ -305,6 +306,98 @@ class AttendanceManagementTest extends TestCase
         $this->artisan('attendance:process-missed')->expectsOutput('Missed bookings recorded: 1.')->assertSuccessful();
         $this->assertSame(BookingStatus::NoShow, $booking->fresh()->status);
         $this->assertSame(AttendanceStatus::NoShow, $booking->attendanceRecord()->sole()->status);
+    }
+
+    public function test_demo_attendance_mode_keeps_check_in_open_until_the_booking_ends(): void
+    {
+        config(['app.demo_mode' => true, 'services.booking.no_show_url' => null]);
+        $late = $this->booking();
+        $absent = $this->booking();
+        $staff = User::factory()->create(['is_facility_staff' => true, 'name' => 'Desk Officer']);
+        $this->actingAs($staff);
+        $outsidePeriod = 'Check-in must be between the start of the booking and the end of the check-in period.';
+
+        $this->at('10:20');
+        $this->get(route('attendance.index'))->assertOk()
+            ->assertSeeText('Start demo attendance mode')->assertDontSeeText('Demo attendance mode is on');
+        $this->post(route('attendance.check-in'), $this->checkInDetails($late))
+            ->assertSessionHasErrors(['reference' => $outsidePeriod]);
+
+        $this->post(route('attendance.demo-mode.start'))->assertRedirect(route('attendance.index'))
+            ->assertSessionHas('status', 'Demo attendance mode is on. Staff can check bookings in at any time until they end.');
+        $this->post(route('attendance.demo-mode.start'))->assertRedirect(route('attendance.index'));
+        $this->assertTrue(AttendanceDemoSession::query()->sole()->startedBy->is($staff));
+        $this->get(route('attendance.index'))->assertOk()
+            ->assertSeeText('Demo attendance mode is on')
+            ->assertSeeText('Turned on by Desk Officer on 7 Jan 2030, 10:20 (MYT).')
+            ->assertSeeText('End demo attendance mode')->assertDontSeeText('Start demo attendance mode');
+        $this->artisan('attendance:process-missed')->expectsOutput('Missed bookings recorded: 0.')->assertSuccessful();
+        $response = $this->post(route('attendance.check-in'), $this->checkInDetails($late));
+        $record = $late->attendanceRecord()->sole();
+        $response->assertRedirect(route('attendance.show', $record));
+        $this->assertSame('10:20:00', $record->checked_in_at->format('H:i:s'));
+
+        $this->at('10:59:59');
+        $this->artisan('attendance:process-missed')->expectsOutput('Missed bookings recorded: 0.')->assertSuccessful();
+        $this->assertSame(BookingStatus::Confirmed, $absent->fresh()->status);
+
+        $this->at('11:00');
+        $this->post(route('attendance.check-in'), $this->checkInDetails($absent))
+            ->assertSessionHasErrors(['reference' => $outsidePeriod]);
+        $this->artisan('attendance:process-missed')->expectsOutput('Missed bookings recorded: 1.')->assertSuccessful();
+        $this->assertSame(BookingStatus::NoShow, $absent->fresh()->status);
+        $this->assertSame(AttendanceStatus::NoShow, $absent->attendanceRecord()->sole()->status);
+    }
+
+    public function test_ending_demo_attendance_mode_brings_back_the_check_in_grace_period(): void
+    {
+        config(['app.demo_mode' => true, 'services.booking.no_show_url' => null]);
+        $booking = $this->booking();
+        $ender = User::factory()->create(['is_facility_staff' => true]);
+
+        $this->at('10:20');
+        $this->actingAs(User::factory()->create(['is_facility_staff' => true]))
+            ->post(route('attendance.demo-mode.start'))->assertRedirect(route('attendance.index'));
+        $this->artisan('attendance:process-missed')->expectsOutput('Missed bookings recorded: 0.')->assertSuccessful();
+
+        $this->at('10:30');
+        $this->actingAs($ender)->delete(route('attendance.demo-mode.end'))->assertRedirect(route('attendance.index'))
+            ->assertSessionHas('status', 'Demo attendance mode is off. The normal check-in grace period applies again.');
+        $session = AttendanceDemoSession::query()->sole();
+        $this->assertTrue($session->endedBy->is($ender));
+        $this->assertSame('10:30:00', $session->ended_at->format('H:i:s'));
+        $this->get(route('attendance.index'))->assertOk()
+            ->assertSeeText('Start demo attendance mode')->assertDontSeeText('Demo attendance mode is on');
+
+        $this->post(route('attendance.check-in'), $this->checkInDetails($booking))
+            ->assertSessionHasErrors(['reference' => 'Check-in must be between the start of the booking and the end of the check-in period.']);
+        $this->artisan('attendance:process-missed')->expectsOutput('Missed bookings recorded: 1.')->assertSuccessful();
+        $this->assertSame(BookingStatus::NoShow, $booking->fresh()->status);
+    }
+
+    public function test_demo_attendance_mode_is_only_for_staff_while_demo_mode_is_on(): void
+    {
+        config(['services.booking.no_show_url' => null]);
+        $booking = $this->booking();
+        $this->at('10:20');
+
+        config(['app.demo_mode' => true]);
+        $this->actingAs($booking->user)->get(route('attendance.index'))->assertOk()
+            ->assertDontSeeText('Demo attendance mode')->assertDontSeeText('demo attendance mode');
+        $this->post(route('attendance.demo-mode.start'))->assertForbidden();
+        $this->delete(route('attendance.demo-mode.end'))->assertForbidden();
+
+        config(['app.demo_mode' => false]);
+        $this->actingAs(User::factory()->create(['is_facility_staff' => true]))->get(route('attendance.index'))->assertOk()
+            ->assertDontSeeText('Demo attendance mode')->assertDontSeeText('demo attendance mode');
+        $this->post(route('attendance.demo-mode.start'))->assertNotFound();
+        $this->delete(route('attendance.demo-mode.end'))->assertNotFound();
+        $this->assertSame(0, AttendanceDemoSession::query()->count());
+
+        AttendanceDemoSession::factory()->create();
+        $this->post(route('attendance.check-in'), $this->checkInDetails($booking))
+            ->assertSessionHasErrors(['reference' => 'Check-in must be between the start of the booking and the end of the check-in period.']);
+        $this->artisan('attendance:process-missed')->expectsOutput('Missed bookings recorded: 1.')->assertSuccessful();
     }
 
     public function test_reports_api_is_protected_and_returns_only_matching_active_records(): void

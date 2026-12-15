@@ -11,6 +11,7 @@ use App\Enums\AttendanceStatus;
 use App\Models\AttendanceRecord;
 use App\Models\Facility;
 use App\Models\User;
+use App\Services\Attendance\AttendanceDemoMode;
 use App\Services\Attendance\AttendanceService;
 use App\Services\Attendance\MissedBookingProcessor;
 use App\Services\Facilities\FacilityAvailabilityFacade;
@@ -26,7 +27,7 @@ class AttendanceController extends Controller
 {
     public function __construct(private AttendanceService $attendanceService) {}
 
-    public function index(Request $request): View
+    public function index(Request $request, AttendanceDemoMode $demoMode): View
     {
         $user = $this->user($request);
         $canManage = $user->can('manage-attendance');
@@ -59,8 +60,10 @@ class AttendanceController extends Controller
             ->paginate(12)
             ->appends(array_filter($filters, fn (string $filter): bool => $filter !== ''));
         $statuses = AttendanceStatus::cases();
+        $demoAvailable = $canManage && $demoMode->isAvailable();
+        $demoSession = $demoAvailable ? $demoMode->current()?->load('startedBy') : null;
 
-        return view('attendance.index', compact('records', 'canManage', 'facilities', 'filters', 'statuses'));
+        return view('attendance.index', compact('records', 'canManage', 'facilities', 'filters', 'statuses', 'demoAvailable', 'demoSession'));
     }
 
     public function show(Request $request, AttendanceRecord $attendance): View
@@ -150,6 +153,26 @@ class AttendanceController extends Controller
         return $results['failed'] === 0
             ? $response
             : $response->withErrors(['attendance' => 'Some bookings could not be checked. They can be retried.']);
+    }
+
+    /** Turns demo attendance mode on (staff only, and only while DEMO_MODE is on). */
+    public function startDemoMode(Request $request, AttendanceDemoMode $demoMode): RedirectResponse
+    {
+        abort_unless($demoMode->isAvailable(), 404);
+        $demoMode->start($this->user($request));
+
+        return to_route('attendance.index')
+            ->with('status', 'Demo attendance mode is on. Staff can check bookings in at any time until they end.');
+    }
+
+    /** Turns demo attendance mode off, so the normal check-in grace period applies again. */
+    public function endDemoMode(Request $request, AttendanceDemoMode $demoMode): RedirectResponse
+    {
+        abort_unless($demoMode->isAvailable(), 404);
+        $demoMode->end($this->user($request));
+
+        return to_route('attendance.index')
+            ->with('status', 'Demo attendance mode is off. The normal check-in grace period applies again.');
     }
 
     private function localTime(string $time): CarbonImmutable

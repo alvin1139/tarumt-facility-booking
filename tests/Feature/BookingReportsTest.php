@@ -196,7 +196,9 @@ class BookingReportsTest extends TestCase
         $this->assertSame(60, $rows[$attended->id]['usage_minutes']);
         $this->assertNull($rows[$absent->id]['attendance_status']);
         $this->get(route('reports.index'))->assertOk()->assertSee($report->name);
-        $this->get(route('reports.show', $report))->assertOk()->assertSee('001234')->assertSee('Bookings by status');
+        $this->get(route('reports.show', $report))->assertOk()->assertSee('001234')->assertSee('Bookings by status')
+            ->assertSee('<span class="report-status report-tone--checked_out">Checked out</span>', false)
+            ->assertSee('<span class="report-status report-tone--no_show">No-show</span>', false);
     }
 
     public function test_rename_keeps_snapshot_refresh_and_filter_changes_regenerate_and_delete_keeps_sources(): void

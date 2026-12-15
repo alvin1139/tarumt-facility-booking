@@ -199,27 +199,34 @@
 }
 
 .report-tone--confirmed {
-    --report-tone: #326ac9;
-    --report-ink: #194d9e;
-    --report-tint: #eaf2ff;
+    --report-tone: var(--status-confirmed);
+    --report-ink: var(--status-confirmed-ink);
+    --report-tint: var(--status-confirmed-tint);
 }
 
 .report-tone--cancelled {
-    --report-tone: #7588a5;
-    --report-ink: #435878;
-    --report-tint: #eef2f8;
+    --report-tone: var(--status-cancelled);
+    --report-ink: var(--status-cancelled-ink);
+    --report-tint: var(--status-cancelled-tint);
 }
 
 .report-tone--no_show {
-    --report-tone: #ba654a;
-    --report-ink: #943b27;
-    --report-tint: #fff0e9;
+    --report-tone: var(--status-no-show);
+    --report-ink: var(--status-no-show-ink);
+    --report-tint: var(--status-no-show-tint);
 }
 
-.report-tone--completed {
-    --report-tone: #7656c2;
-    --report-ink: #553a9e;
-    --report-tint: #f3effd;
+.report-tone--completed,
+.report-tone--checked_out {
+    --report-tone: var(--status-completed);
+    --report-ink: var(--status-completed-ink);
+    --report-tint: var(--status-completed-tint);
+}
+
+.report-tone--checked_in {
+    --report-tone: var(--status-checked-in);
+    --report-ink: var(--status-checked-in-ink);
+    --report-tint: var(--status-checked-in-tint);
 }
 
 .report-metrics {
@@ -246,8 +253,8 @@
 }
 
 .report-metric--check-ins {
-    --report-tone: #278379;
-    --report-ink: #176458;
+    --report-tone: var(--status-checked-in);
+    --report-ink: var(--status-checked-in-ink);
 }
 
 .report-metric dt {

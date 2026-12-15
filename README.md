@@ -77,7 +77,9 @@ Members make, cancel and delete their own bookings. Staff accounts can view ever
 
 ### Demo mode for presentations
 
-Staff can check a booking in only after it starts, and members can book only times that have not started yet. To show check-in without waiting, set `DEMO_MODE=true` in `.env`. The **New booking** page then shows a **Start a booking now** panel, which books the chosen facility from the current minute for 15, 30 or 60 minutes. Staff can check that booking in at once. Check-out completes it, as usual. Every other booking rule still applies, including opening hours, closures, overlaps and booking limits. Set `DEMO_MODE=false` again after the presentation.
+Staff can check a booking in only after it starts and within its check-in grace period (the first 15 minutes), and members can book only times that have not started yet. To show check-in without waiting, set `DEMO_MODE=true` in `.env`. The **New booking** page then shows a **Start a booking now** panel, which books the chosen facility from the current minute for 15, 30 or 60 minutes. Staff can check that booking in at once. Every other booking rule still applies, including opening hours, closures, overlaps and booking limits.
+
+Demo mode also shows staff a **Start demo attendance mode** button on the **Attendance** page. While demo attendance mode is on, staff can check any booking in at any time until it ends, so the presentation does not have to reach the Attendance page within 15 minutes, and a booking that nobody checks in becomes a no-show only when it ends. The page shows who turned it on and when. **End demo attendance mode** brings back the normal grace period, so you can show the normal rule before or after. Turning it on and off is saved in the `attendance_demo_sessions` table, so run `php artisan migrate` after pulling this change. Check-out completes the booking, as usual. After the presentation, end demo attendance mode and set `DEMO_MODE=false` again.
 
 ## Web services
 

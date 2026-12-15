@@ -48,7 +48,10 @@ return [
     |
     | For presentations only. A member can book a facility from the current
     | minute, so staff can check the booking in at once instead of waiting
-    | for a booking to start. Keep it off in normal use.
+    | for a booking to start. It also shows staff a button on the Attendance
+    | page that turns demo attendance mode on and off: while it is on, any
+    | booking can be checked in at any time until it ends, instead of only
+    | during its check-in grace period. Keep it off in normal use.
     |
     */
 
