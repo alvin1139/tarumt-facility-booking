@@ -144,6 +144,25 @@ class BookingReportsTest extends TestCase
         $this->assertDatabaseCount('booking_reports', 1);
     }
 
+    public function test_an_end_date_before_the_start_date_shows_the_same_message_when_previewing_saving_or_updating(): void
+    {
+        $this->actingAs($this->staff());
+        $savedReport = BookingReport::factory()->create(['name' => 'Existing report']);
+        $message = 'The end date must be on or after the start date.';
+        $backwards = ['starts_on' => '2026-11-26', 'ends_on' => '2026-11-25'];
+
+        $this->get(route('reports.index', ['period' => 'custom'] + $backwards))
+            ->assertOk()
+            ->assertViewHas('previewError', $message);
+        $this->post(route('reports.store'), $this->criteria($backwards))
+            ->assertSessionHasErrors(['ends_on' => $message]);
+        $this->patch(route('reports.update', $savedReport), $this->criteria($backwards))
+            ->assertSessionHasErrors(['ends_on' => $message]);
+
+        $this->assertDatabaseCount('booking_reports', 1);
+        $this->assertSame('Existing report', $savedReport->fresh()->name);
+    }
+
     public function test_staff_report_includes_deleted_bookings_but_excludes_archived_attendance(): void
     {
         $staff = $this->staff();

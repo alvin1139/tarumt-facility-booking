@@ -49,9 +49,7 @@ class BookingReportController extends Controller
             'booking_status' => $filterValues['booking_status'],
         ]);
         $filterQuery = array_filter($filterQuery, static fn (string $value): bool => $value !== '');
-        $validator = Validator::make($filters, $this->filterRules(), [
-            'ends_on.after_or_equal' => 'The end date must be on or after the start date.',
-        ]);
+        $validator = Validator::make($filters, $this->filterRules(), $this->filterMessages());
         $preview = new BookingReport(['starts_on' => $dates['starts_on'], 'ends_on' => $dates['ends_on']]);
         $previewError = null;
         $rows = null;
@@ -183,7 +181,7 @@ class BookingReportController extends Controller
     {
         return $this->normaliseCriteria($request->validate($this->filterRules() + [
             'name' => [$nameRequired ? 'required' : 'nullable', 'string', 'max:120'],
-        ]));
+        ], $this->filterMessages()));
     }
 
     /** @return array<string, array<int, mixed>> */
@@ -194,6 +192,18 @@ class BookingReportController extends Controller
             'ends_on' => ['required', 'date_format:Y-m-d', 'after_or_equal:starts_on'],
             'facility_id' => ['nullable', 'integer', Rule::exists('facilities', 'id')],
             'booking_status' => ['nullable', Rule::enum(BookingStatus::class)],
+        ];
+    }
+
+    /**
+     * Messages shared by the preview and by saving or updating a report, so all three word an error the same way.
+     *
+     * @return array<string, string>
+     */
+    private function filterMessages(): array
+    {
+        return [
+            'ends_on.after_or_equal' => 'The end date must be on or after the start date.',
         ];
     }
 
